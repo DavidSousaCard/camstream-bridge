@@ -15,6 +15,11 @@
 #include "../outputs/ndi/ndi-output.hpp"
 #endif
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -44,6 +49,9 @@ struct Stats {
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+	SetConsoleOutputCP(CP_UTF8); // acentos no console
+#endif
 	std::string deviceName;
 	std::string manualIp;
 	int manualPort = camstream::protocol::kLinkPort;
@@ -167,8 +175,14 @@ int main(int argc, char **argv)
 	};
 	cb.onAudioFrame = [&](const std::vector<std::uint8_t> &packet,
 			      std::uint64_t, camstream::protocol::CodecId codec) {
-		if (codec != camstream::protocol::CodecId::Opus)
+		if (codec != camstream::protocol::CodecId::Opus) {
+			static std::atomic<bool> logged{false};
+			if (!logged.exchange(true))
+				logLine("audio: codec nao-Opus recebido (" +
+					std::to_string(static_cast<int>(codec)) +
+					"), descartando");
 			return;
+		}
 		stats.audioPackets++;
 		std::lock_guard<std::mutex> lock(mediaMutex);
 		audio.decodeOpus(packet, [&](const float *planar, int n) {
@@ -177,6 +191,11 @@ int main(int argc, char **argv)
 				ndi.sendAudio(planar, n);
 #endif
 		});
+	};
+	cb.onAudioConfig = [&](const std::vector<std::uint8_t> &,
+			       std::uint64_t, camstream::protocol::CodecId codec) {
+		logLine("audio: config recebida, codec " +
+			std::to_string(static_cast<int>(codec)));
 	};
 	cb.onStatus = [&](const std::string &json) {
 		camstream::PhoneStatus st;
