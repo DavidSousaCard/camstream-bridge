@@ -139,8 +139,8 @@ bool Output::start(const std::string &sourceName, Callbacks cb)
 	}
 	SendCreate create;
 	create.p_ndi_name = sourceName.c_str();
-	create.clock_video = true;
-	create.clock_audio = true; // sem relogio, receptor descarta audio
+	create.clock_video = false; // pacing e nosso (rede/camera)
+	create.clock_audio = false;
 	impl_->sender = impl_->api.sendCreate(&create);
 	if (!impl_->sender) {
 		log("NDI: send_create falhou");
@@ -196,12 +196,7 @@ void Output::sendVideo(const Nv12Frame &frame, int fpsNum, int fpsDen)
 	vf.frame_rate_D = fpsDen;
 	vf.picture_aspect_ratio =
 		static_cast<float>(sent.width) / sent.height;
-	vf.timecode = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			      std::chrono::steady_clock::now()
-				      .time_since_epoch())
-			      .count() /
-		      100;
-	vf.timestamp = vf.timecode;
+	vf.timecode = kTimecodeSynthesize;
 	vf.p_data = sent.data.data();
 	vf.line_stride_in_bytes = sent.width; // contiguo por construcao
 	impl_->api.sendVideoAsync(impl_->sender, &vf);
@@ -213,15 +208,6 @@ void Output::sendAudio(const float *planar, int samplesPerChannel)
 		return;
 	std::lock_guard<std::mutex> lock(sendMutex_);
 	AudioFrameV3 af;
-	// Timecode real em unidades de 100ns (receptor descarta
-	// audio com timecode sintetizado/timestamp zero).
-	const auto now = std::chrono::steady_clock::now()
-				 .time_since_epoch();
-	af.timecode = std::chrono::duration_cast<std::chrono::nanoseconds>(
-			      now)
-			      .count() /
-		      100;
-	af.timestamp = af.timecode;
 	af.no_samples = samplesPerChannel;
 	af.p_data = const_cast<float *>(planar);
 	af.channel_stride_in_bytes =

@@ -11,6 +11,7 @@
  * https://ndi.video
  */
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace bridge::ndi {
@@ -60,12 +61,16 @@ struct AudioFrameV3 {
 	int no_channels = 2;
 	int no_samples = 0;
 	std::int64_t timecode = kTimecodeSynthesize;
-	std::uint32_t FourCC = fourcc('F', 'L', 'T', 'P'); // float planar
+	std::uint32_t FourCC = fourcc('F', 'L', 'T', 'p'); // 'p' minusculo!
 	float *p_data = nullptr;
 	int channel_stride_in_bytes = 0;
 	const char *p_metadata = nullptr;
 	std::int64_t timestamp = 0;
 };
+
+static_assert(sizeof(AudioFrameV3) == 64, "AudioFrameV3 layout");
+static_assert(offsetof(AudioFrameV3, FourCC) == 24, "FourCC offset");
+static_assert(offsetof(AudioFrameV3, p_data) == 32, "p_data offset");
 
 struct Tally {
 	bool on_program = false;
