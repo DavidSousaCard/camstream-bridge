@@ -185,12 +185,28 @@ int main(int argc, char **argv)
 		}
 		stats.audioPackets++;
 		std::lock_guard<std::mutex> lock(mediaMutex);
-		audio.decodeOpus(packet, [&](const float *planar, int n) {
+		const bool ok = audio.decodeOpus(packet, [&](const float *planar, int n) {
+			static std::atomic<long> pcmCount{0};
+			if ((pcmCount++ % 250) == 0) {
+				float peak = 0.0f;
+				for (int i = 0; i < n * 2; i++) {
+					const float v = planar[i] < 0 ? -planar[i] : planar[i];
+					if (v > peak)
+						peak = v;
+				}
+				logLine("audio: PCM n=" + std::to_string(n) +
+					" pico=" + std::to_string(peak));
+			}
 #ifdef CAMSTREAM_ENABLE_NDI
 			if (ndi.running())
 				ndi.sendAudio(planar, n);
 #endif
 		});
+		if (!ok) {
+			static std::atomic<bool> logged{false};
+			if (!logged.exchange(true))
+				logLine("audio: decodeOpus falhou");
+		}
 	};
 	cb.onAudioConfig = [&](const std::vector<std::uint8_t> &,
 			       std::uint64_t, camstream::protocol::CodecId codec) {
