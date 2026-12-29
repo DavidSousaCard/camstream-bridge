@@ -125,6 +125,9 @@ int main(int argc, char **argv)
 		bridge::ndi::Output::Callbacks ncb;
 		ncb.onLog = logLine;
 		ncb.onTally = [&](bool program, bool preview) {
+			logLine(std::string("tally NDI: program=") +
+				(program ? "1" : "0") + " preview=" +
+				(preview ? "1" : "0"));
 			link.sendTally(program
 					       ? camstream::protocol::TallyState::Program
 				       : preview
