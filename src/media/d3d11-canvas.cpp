@@ -12,15 +12,18 @@
 #if defined(_WIN32)
 #include "d3d11-canvas.hpp"
 
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavutil/hwcontext_d3d11va.h>
-}
-
+/* d3d11.h ANTES do FFmpeg: hwcontext_d3d11va.h inclui d3d11.h,
+ * e se isso acontecer dentro do extern "C" o MSVC rejeita os
+ * operadores ==/!= do header (erro C2733, visto no CI). */
 #define WIN32_LEAN_AND_MEAN
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext_d3d11va.h>
+}
 
 #include <cstring>
 
