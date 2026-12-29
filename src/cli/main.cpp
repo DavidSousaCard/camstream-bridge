@@ -185,7 +185,19 @@ int main(int argc, char **argv)
 		}
 		stats.audioPackets++;
 		std::lock_guard<std::mutex> lock(mediaMutex);
-		const bool ok = audio.decodeOpus(packet, [&](const float *planar, int n) {
+		const bool ok = audio.decodeOpus(packet, [&](const float *in, int n) {
+			// Ganho de saida: o app entrega ~-34dB de pico;
+			// +24dB com clamp (limitador simples).
+			static thread_local std::vector<float> gained;
+			gained.assign(in, in + static_cast<std::size_t>(n) * 2);
+			for (float &v : gained) {
+				v *= 16.0f;
+				if (v > 0.99f)
+					v = 0.99f;
+				if (v < -0.99f)
+					v = -0.99f;
+			}
+			const float *planar = gained.data();
 			static std::atomic<long> pcmCount{0};
 			if ((pcmCount++ % 250) == 0) {
 				float peak = 0.0f;
