@@ -1,0 +1,109 @@
+/* Testes locais da Etapa 2 (sem Windows/NDI runtime/FFmpeg). */
+#include <bridge/audio-comp.hpp>
+#include <bridge/canvas.hpp>
+#include <bridge/pingpong.hpp>
+#ifdef CAMSTREAM_ENABLE_NDI
+#include "../src/outputs/ndi/ndi-output.hpp"
+#endif
+
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+int main()
+{
+	// Letterbox: paisagem 16:9 enche; retrato pillarbox; 4:3.
+	auto r = bridge::letterboxRect(1920, 1080);
+	assert(r.x == 0 && r.y == 0 && r.w == 1920 && r.h == 1080);
+	r = bridge::letterboxRect(1080, 1920);
+	assert(r.h == 1080 && r.w == 606 && r.x > 600);
+	r = bridge::letterboxRect(1440, 1080);
+	assert(r.h == 1080 && r.w == 1440 && r.x == 240);
+	assert(bridge::letterboxRect(0, 0).w == 0);
+
+	// Copia NV12 com stride e altura alinhada 1088 vs 1080:
+	// UV comeca em stride*1088, nao stride*1080.
+	{
+		const int W = 1920, H = 1080, stride = 2048, alignedH = 1088;
+		std::vector<std::uint8_t> src(
+			static_cast<std::size_t>(stride) * alignedH * 3 / 2, 0xEE);
+		auto *srcY = src.data();
+		auto *srcUV = src.data() +
+			      static_cast<std::size_t>(stride) * alignedH;
+		for (int row = 0; row < H; row++)
+			std::memset(srcY + static_cast<std::size_t>(row) * stride,
+				    row & 0xFF, W);
+		for (int row = 0; row < H / 2; row++)
+			std::memset(srcUV + static_cast<std::size_t>(row) * stride,
+				    0x80, W);
+		bridge::Nv12Frame dst;
+		assert(bridge::copyNv12Planes(srcY, stride, srcUV, stride, W,
+					      H, dst));
+		assert(dst.data.size() ==
+		       static_cast<std::size_t>(W) * H * 3 / 2);
+		assert(dst.yPlane()[0] == 0);
+		assert(dst.yPlane()[static_cast<std::size_t>(1079) * W] ==
+		       (1079 & 0xFF));
+		assert(dst.uvPlane()[0] == 0x80);
+		assert(!bridge::copyNv12Planes(srcY, W - 2, srcUV, stride, W,
+					       H, dst));
+	}
+
+	// Blit retrato no canvas: barras pretas limited nas laterais.
+	{
+		const int W = 1080, H = 1920;
+		std::vector<std::uint8_t> y(W * H, 100), uv(W * H / 2, 128);
+		bridge::Nv12Frame canvas;
+		canvas.allocate();
+		bridge::blitNv12Scaled(y.data(), W, uv.data(), W, W, H,
+				       canvas);
+		assert(canvas.yPlane()[0] == bridge::kBlackY);
+		assert(canvas.yPlane()[960] == 100);
+	}
+
+	// Compensacao: teto/piso, sinal e parametros swr.
+	{
+		bridge::AudioCompensator c;
+		assert(std::fabs(c.rate(60, 0)) < 1e-9);
+		assert(c.rate(200, 0) == 0.003);
+		assert(c.rate(0, 0) < -0.001 && c.rate(0, 0) > -0.003);
+		assert(c.rate(60, 100) > 0); // celular adiantando 100ppm
+		auto p = c.swrParams(200, 0);
+		assert(p.deltaSamples == -144); // -0,3% de 48000
+		assert(p.distanceSamples == 48000);
+		assert(bridge::lipSyncDelayMs(150, 40) == 110);
+		assert(bridge::lipSyncDelayMs(30, 90) == 0);
+	}
+
+	// Ping-pong: nunca escreve no buffer em voo.
+	{
+		bridge::PingPong<int> pp;
+		pp.writeBuffer() = 1;
+		int &sent1 = pp.commit();
+		assert(sent1 == 1 && pp.hasInFlight());
+		pp.writeBuffer() = 2;
+		assert(sent1 == 1); // em voo intacto
+		int &sent2 = pp.commit();
+		assert(sent2 == 2 && &sent1 != &sent2);
+		pp.releaseInFlight();
+		assert(!pp.hasInFlight());
+	}
+
+	// Nome NDI desambiguado.
+#ifdef CAMSTREAM_ENABLE_NDI
+	assert(bridge::ndi::Output::disambiguate("CAM 1", {}) == "CAM 1");
+	assert(bridge::ndi::Output::disambiguate("CAM 1", {"CAM 1"}) ==
+	       "CAM 1 (2)");
+	assert(bridge::ndi::Output::disambiguate(
+		       "CAM 1", {"CAM 1", "CAM 1 (2)"}) == "CAM 1 (3)");
+
+#endif
+
+	// Placeholder preto limited.
+	auto ph = bridge::makePlaceholder();
+	assert(ph.yPlane()[0] == 16 && ph.uvPlane()[0] == 128);
+
+	std::printf("bridge-tests: OK\n");
+	return 0;
+}

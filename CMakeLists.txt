@@ -1,0 +1,74 @@
+cmake_minimum_required(VERSION 3.20)
+project(camstream-bridge VERSION 0.2.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Core MIT (Etapa 1). CI aponta p/ o checkout do repo core.
+set(CAMSTREAM_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../camstream-core"
+    CACHE PATH "Diretorio do camstream-core")
+if(NOT EXISTS "${CAMSTREAM_CORE_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "camstream-core nao encontrado em ${CAMSTREAM_CORE_DIR}")
+endif()
+add_subdirectory("${CAMSTREAM_CORE_DIR}" camstream-core-build)
+
+option(CAMSTREAM_ENABLE_NDI "Saida NDI (modulo removivel)" ON)
+option(CAMSTREAM_BUILD_TESTS "Testes locais" ON)
+
+# FFmpeg LGPL dinamico: CI injeta o prefixo do lgpl-shared
+# pinado/espelhado via FFMPEG_DIR (nunca distro GPL no Linux).
+set(FFMPEG_DIR "$ENV{FFMPEG_DIR}" CACHE PATH "Prefixo FFmpeg LGPL")
+find_path(AVCODEC_INCLUDE libavcodec/avcodec.h
+  HINTS "${FFMPEG_DIR}/include" /usr/include)
+find_library(AVCODEC_LIB avcodec HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
+find_library(AVUTIL_LIB avutil HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
+find_library(SWRESAMPLE_LIB swresample HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
+
+add_library(bridge-media
+  src/media/video-decoder.cpp
+  src/media/audio-decoder.cpp)
+target_include_directories(bridge-media PUBLIC include)
+target_link_libraries(bridge-media PUBLIC camstream::core)
+if(AVCODEC_INCLUDE AND AVCODEC_LIB AND AVUTIL_LIB AND SWRESAMPLE_LIB)
+  message(STATUS "FFmpeg encontrado: ${AVCODEC_LIB}")
+  target_compile_definitions(bridge-media PUBLIC CAMSTREAM_HAVE_FFMPEG)
+  target_include_directories(bridge-media PUBLIC "${AVCODEC_INCLUDE}")
+  target_link_libraries(bridge-media PUBLIC
+    "${AVCODEC_LIB}" "${AVUTIL_LIB}" "${SWRESAMPLE_LIB}")
+  if(WIN32)
+    target_sources(bridge-media PRIVATE src/media/d3d11-canvas.cpp)
+    target_link_libraries(bridge-media PUBLIC d3d11 dxgi d3dcompiler)
+  endif()
+else()
+  message(WARNING "FFmpeg nao encontrado: media compila sem decode "
+                  "(CI injeta FFMPEG_DIR do lgpl-shared pinado)")
+endif()
+
+if(CAMSTREAM_ENABLE_NDI)
+  add_library(bridge-output-ndi src/outputs/ndi/ndi-output.cpp)
+  target_include_directories(bridge-output-ndi PUBLIC include)
+  target_link_libraries(bridge-output-ndi PUBLIC camstream::core)
+  if(NOT WIN32)
+    target_link_libraries(bridge-output-ndi PUBLIC dl)
+  endif()
+endif()
+
+add_executable(camstream-bridge src/cli/main.cpp)
+target_link_libraries(camstream-bridge PRIVATE bridge-media)
+if(CAMSTREAM_ENABLE_NDI)
+  target_compile_definitions(camstream-bridge PRIVATE CAMSTREAM_ENABLE_NDI)
+  target_link_libraries(camstream-bridge PRIVATE bridge-output-ndi)
+endif()
+if(WIN32)
+  target_link_libraries(camstream-bridge PRIVATE ws2_32)
+endif()
+
+if(CAMSTREAM_BUILD_TESTS)
+  enable_testing()
+  add_executable(bridge-tests tests/bridge-tests.cpp)
+  target_include_directories(bridge-tests PRIVATE include src)
+  if(CAMSTREAM_ENABLE_NDI)
+    target_compile_definitions(bridge-tests PRIVATE CAMSTREAM_ENABLE_NDI)
+    target_link_libraries(bridge-tests PRIVATE bridge-output-ndi)
+  endif()
+  add_test(NAME bridge-tests COMMAND bridge-tests)
+endif()

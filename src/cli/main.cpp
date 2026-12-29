@@ -1,0 +1,256 @@
+/* CamStream Bridge — CLI headless (soak test, Etapa 2).
+ * 1 camera -> canvas 1080p -> NDI. Sem UI (Etapa 3).
+ * NDI(R) is a registered trademark of Vizrt NDI AB — https://ndi.video
+ */
+#include <camstream/clock.hpp>
+#include <camstream/delay-policy.hpp>
+#include <camstream/discovery.hpp>
+#include <camstream/link-connection.hpp>
+#include <camstream/protocol.hpp>
+#include <camstream/status.hpp>
+
+#include "../media/audio-decoder.hpp"
+#include "../media/video-decoder.hpp"
+#ifdef CAMSTREAM_ENABLE_NDI
+#include "../outputs/ndi/ndi-output.hpp"
+#endif
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+namespace {
+
+std::atomic<bool> gRunning{true};
+void onSignal(int) { gRunning = false; }
+
+void logLine(const std::string &m)
+{
+	std::fprintf(stderr, "[bridge] %s\n", m.c_str());
+}
+
+struct Stats {
+	std::atomic<long> videoFrames{0};
+	std::atomic<long> videoDisplayed{0};
+	std::atomic<long> audioPackets{0};
+	std::atomic<long> placeholders{0};
+};
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+	std::string deviceName;
+	std::string manualIp;
+	int manualPort = camstream::protocol::kLinkPort;
+	bool ndiOn = true;
+	bool listOnly = false;
+	for (int i = 1; i < argc; i++) {
+		const std::string a = argv[i];
+		if (a == "--help" || a == "-h") {
+			std::printf(
+				"CamStream Bridge (headless, Etapa 2)\n"
+				"Uso: camstream-bridge [--device NOME] "
+				"[--ip IP[:PORTA]] [--no-ndi] [--list]\n"
+				"Saida NDI: carregamento dinamico do "
+				"runtime do usuario.\n"
+				"NDI\xC2\xAE is a registered trademark "
+				"of Vizrt NDI AB\nhttps://ndi.video\n");
+			return 0;
+		}
+		if (a == "--version") {
+			std::printf("CamStream Bridge 0.2.0\n"
+				    "NDI\xC2\xAE is a registered trademark "
+				    "of Vizrt NDI AB\nhttps://ndi.video\n");
+			return 0;
+		}
+		if (a == "--device" && i + 1 < argc)
+			deviceName = argv[++i];
+		else if (a == "--ip" && i + 1 < argc) {
+			manualIp = argv[++i];
+			const auto colon = manualIp.rfind(':');
+			if (colon != std::string::npos) {
+				manualPort = std::stoi(manualIp.substr(colon + 1));
+				manualIp = manualIp.substr(0, colon);
+			}
+		} else if (a == "--no-ndi")
+			ndiOn = false;
+		else if (a == "--list")
+			listOnly = true;
+	}
+	std::signal(SIGINT, onSignal);
+	std::signal(SIGTERM, onSignal);
+
+	auto &discovery = camstream::Discovery::instance();
+	discovery.setLogger(logLine);
+	discovery.start();
+	if (!manualIp.empty())
+		discovery.addManualDevice(manualIp,
+					  static_cast<std::uint16_t>(manualPort),
+					  "Manual");
+
+	if (listOnly) {
+		std::this_thread::sleep_for(std::chrono::seconds(3));
+		for (const auto &d : discovery.devices())
+			std::printf("%s  %s:%u  %s\n", d.name.c_str(),
+				    d.ip.c_str(), d.linkPort, d.id.c_str());
+		discovery.stop();
+		return 0;
+	}
+
+	Stats stats;
+	camstream::ClockSync clock;
+	bridge::VideoDecoder video(logLine);
+	bridge::AudioDecoder audio(logLine);
+	camstream::LinkConnection link;
+	std::mutex mediaMutex; // decode serializado (1 camera)
+	std::atomic<bool> decodePaused{false}; // sem consumidor NDI
+	std::atomic<long> lastFrameMs{0};
+
+#ifdef CAMSTREAM_ENABLE_NDI
+	bridge::ndi::Output ndi;
+	if (ndiOn) {
+		bridge::ndi::Output::Callbacks ncb;
+		ncb.onLog = logLine;
+		ncb.onTally = [&](bool program, bool preview) {
+			link.sendTally(program
+					       ? camstream::protocol::TallyState::Program
+				       : preview
+					       ? camstream::protocol::TallyState::Preview
+					       : camstream::protocol::TallyState::Standby);
+		};
+		ncb.onFirstConsumer = [&] {
+			decodePaused = false;
+			ndi.sendVideo(bridge::makePlaceholder(), 30, 1);
+			link.requestKeyframe();
+			logLine("NDI: primeiro consumidor, placeholder+IDR");
+		};
+		if (!ndi.start("CamStream Bridge", ncb))
+			logLine("NDI indisponivel; seguindo sem saida "
+				"(instale o runtime em https://ndi.video)");
+	}
+#endif
+
+	camstream::LinkConnection::Callbacks cb;
+	cb.onLog = logLine;
+	cb.onPlaceholder = [&] {
+		stats.placeholders++;
+#ifdef CAMSTREAM_ENABLE_NDI
+		if (ndi.running())
+			ndi.sendVideo(bridge::makePlaceholder(), 30, 1);
+#endif
+	};
+	cb.onVideoConfig = [&](const std::vector<std::uint8_t> &cfg,
+			       std::uint64_t, camstream::protocol::CodecId codec) {
+		std::lock_guard<std::mutex> lock(mediaMutex);
+		video.setConfig(cfg, static_cast<int>(codec));
+	};
+	cb.onVideoFrame = [&](const std::vector<std::uint8_t> &frame,
+			      std::uint64_t ptsUs, bool keyframe,
+			      camstream::protocol::CodecId) {
+		stats.videoFrames++;
+		if (decodePaused)
+			return; // sem consumidor: nao decodifica
+		std::lock_guard<std::mutex> lock(mediaMutex);
+		video.decode(frame, static_cast<std::int64_t>(ptsUs), keyframe,
+			     true, [&](const bridge::Nv12Frame &canvas) {
+				     stats.videoDisplayed++;
+#ifdef CAMSTREAM_ENABLE_NDI
+				     if (ndi.running())
+					     ndi.sendVideo(canvas, 30, 1);
+#endif
+			     });
+	};
+	cb.onAudioFrame = [&](const std::vector<std::uint8_t> &packet,
+			      std::uint64_t, camstream::protocol::CodecId codec) {
+		if (codec != camstream::protocol::CodecId::Opus)
+			return;
+		stats.audioPackets++;
+		std::lock_guard<std::mutex> lock(mediaMutex);
+		audio.decodeOpus(packet, [&](const float *planar, int n) {
+#ifdef CAMSTREAM_ENABLE_NDI
+			if (ndi.running())
+				ndi.sendAudio(planar, n);
+#endif
+		});
+	};
+	cb.onStatus = [&](const std::string &json) {
+		camstream::PhoneStatus st;
+		camstream::parsePhoneStatus(json, st);
+		logLine("status: " + st.cameraName + " bat " +
+			std::to_string(st.batteryPct) + "% temp " +
+			std::to_string(st.batteryTempTenthsC / 10) + "C");
+	};
+
+	// Escolhe o dispositivo (nome contem, ou o primeiro).
+	camstream::Device target;
+	for (int tries = 0; tries < 30 && gRunning; tries++) {
+		for (const auto &d : discovery.devices()) {
+			if (deviceName.empty() ||
+			    d.name.find(deviceName) != std::string::npos) {
+				target = d;
+				break;
+			}
+		}
+		if (!target.ip.empty())
+			break;
+		std::this_thread::sleep_for(std::chrono::seconds(1));
+	}
+	if (target.ip.empty()) {
+		logLine("nenhum celular encontrado (use --list/--ip)");
+		discovery.stop();
+		return 1;
+	}
+	logLine("conectando em " + target.name + " " + target.ip);
+
+	// Opcoes do Bridge: politica nova ligada (core opt-in).
+	camstream::LinkConnection::Options opt;
+	opt.hello.client = "camstream-bridge";
+	opt.hello.maxWidth = bridge::kCanvasW;
+	opt.hello.maxHeight = bridge::kCanvasH;
+	opt.rcvBufBytes = 256 * 1024;
+	opt.noBytesTimeoutMs = 2000;
+	opt.backoffMaxSec = 3;
+	opt.gradedDelay = true;
+	opt.rstOnReconnect = true;
+	link.setTarget(target.ip, target.linkPort, target.id, cb, opt);
+
+	// Loop de stats/soak: 1 linha/s, silencio PCM sem audio.
+	auto lastStats = std::chrono::steady_clock::now();
+	long lastDisplayed = 0;
+	while (gRunning) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+#ifdef CAMSTREAM_ENABLE_NDI
+		if (ndi.running()) {
+			decodePaused = ndi.connections() == 0;
+			if (stats.audioPackets == 0)
+				ndi.sendSilence(480); // 10ms @48kHz
+		}
+#endif
+		const auto now = std::chrono::steady_clock::now();
+		if (now - lastStats >= std::chrono::seconds(1)) {
+			lastStats = now;
+			const long disp = stats.videoDisplayed;
+			std::printf(
+				"fps=%ld frames=%ld audio=%ld placeholders=%ld "
+				"conectado=%d skew=%.1fppm\n",
+				disp - lastDisplayed, stats.videoFrames.load(),
+				stats.audioPackets.load(),
+				stats.placeholders.load(),
+				link.connected() ? 1 : 0, clock.skewPpm());
+			std::fflush(stdout);
+			lastDisplayed = disp;
+			audio.updateCompensation(60.0, clock.skewPpm());
+		}
+	}
+	link.disconnect();
+#ifdef CAMSTREAM_ENABLE_NDI
+	ndi.stop();
+#endif
+	discovery.stop();
+	return 0;
+}
