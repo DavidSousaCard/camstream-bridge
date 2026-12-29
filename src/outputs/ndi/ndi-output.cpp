@@ -139,8 +139,8 @@ bool Output::start(const std::string &sourceName, Callbacks cb)
 	}
 	SendCreate create;
 	create.p_ndi_name = sourceName.c_str();
-	create.clock_video = false; // relogio e nosso (camstream-clock)
-	create.clock_audio = false;
+	create.clock_video = true;
+	create.clock_audio = true; // sem relogio, receptor descarta audio
 	impl_->sender = impl_->api.sendCreate(&create);
 	if (!impl_->sender) {
 		log("NDI: send_create falhou");
