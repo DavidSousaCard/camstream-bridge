@@ -117,6 +117,7 @@ int main(int argc, char **argv)
 	camstream::LinkConnection link;
 	std::mutex mediaMutex; // decode serializado (1 camera)
 	std::atomic<bool> decodePaused{false}; // sem consumidor NDI
+	std::atomic<long long> lastFrameMs{0};
 	std::atomic<long> lastFrameMs{0};
 
 #ifdef CAMSTREAM_ENABLE_NDI
@@ -170,6 +171,11 @@ int main(int argc, char **argv)
 		video.decode(frame, static_cast<std::int64_t>(ptsUs), keyframe,
 			     true, [&](const bridge::Nv12Frame &canvas) {
 				     stats.videoDisplayed++;
+				     lastFrameMs = std::chrono::duration_cast<
+					     std::chrono::milliseconds>(
+					     std::chrono::steady_clock::now()
+						     .time_since_epoch())
+					     .count();
 #ifdef CAMSTREAM_ENABLE_NDI
 				     if (ndi.running())
 					     ndi.sendVideo(canvas, 30, 1);
@@ -277,6 +283,20 @@ int main(int argc, char **argv)
 #ifdef CAMSTREAM_ENABLE_NDI
 		if (ndi.running()) {
 			decodePaused = ndi.connections() == 0;
+			// Sem frames ha >500ms: placeholder continuo
+			// (um frame so vira tela preta no receptor).
+			const long long nowMs =
+				std::chrono::duration_cast<
+					std::chrono::milliseconds>(
+					std::chrono::steady_clock::now()
+						.time_since_epoch())
+					.count();
+			if (!decodePaused &&
+			    nowMs - lastFrameMs > 500) {
+				static const bridge::Nv12Frame ph =
+					bridge::makePlaceholder();
+				ndi.sendVideo(ph, 30, 1);
+			}
 			if (stats.audioPackets == 0)
 				ndi.sendSilence(480); // 10ms @48kHz
 		}
