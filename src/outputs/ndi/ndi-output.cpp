@@ -119,6 +119,22 @@ std::string Output::disambiguate(const std::string &name,
 	}
 }
 
+bool Output::isRuntimeAvailable()
+{
+	std::string tried;
+	auto lib = loadRuntime(tried);
+	if (!lib)
+		return false;
+	Api api;
+	const bool ok = resolveApi(lib, api) && api.initialize();
+#if defined(_WIN32)
+	FreeLibrary(lib);
+#else
+	dlclose(lib);
+#endif
+	return ok;
+}
+
 bool Output::start(const std::string &sourceName, Callbacks cb)
 {
 	stop();

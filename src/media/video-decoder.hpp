@@ -24,6 +24,10 @@ public:
 
 	// Novo VIDEO_CONFIG (SPS/PPS/VPS): reinicia limpo se mudou.
 	bool setConfig(const std::vector<std::uint8_t> &annexB, int codecId);
+	// Limpa buffers/referencias internas (ex.: retomada apos pausa).
+	void flush();
+	// Destroi o contexto do decoder e limpa SPS/PPS em cache (ex.: desconexao).
+	void reset();
 	// Decodifica um frame; chama onFrame p/ cada saida pronta.
 	// display=false: decodifica (referencias) mas nao exibe
 	// (tabela graduada 150-600ms: exibe so o ultimo).

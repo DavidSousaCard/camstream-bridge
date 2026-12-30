@@ -228,8 +228,6 @@ private:
 	std::shared_ptr<CameraSession>
 	findSession(const std::string &deviceId) const;
 
-	void startStandbyNdiLocked(const std::string &sourceName);
-	void stopStandbyNdiLocked();
 	static std::string detectComputerName();
 #ifdef _WIN32
 	static std::string fetchCorteApiXml();
@@ -244,10 +242,6 @@ private:
 	std::vector<std::shared_ptr<CameraSession>> sessions_;
 
 #ifdef CAMSTREAM_ENABLE_NDI
-	// Fonte NDI de espera usada apenas enquanto nenhuma camera foi descoberta.
-	bridge::ndi::Output standbyNdi_;
-	std::mutex standbyNdiMutex_;
-	std::atomic<bool> standbyNdiActive_{false};
 	std::atomic<bool> ndiRuntimeKnownAvailable_{false};
 #endif
 

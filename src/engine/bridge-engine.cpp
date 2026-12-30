@@ -98,6 +98,7 @@ struct CameraSession {
 	int height = 0;
 	std::string ndiSourceName;
 	camstream::PhoneStatus phoneStatus;
+	std::string lastCorteMismatchSummary;
 
 	// Pipeline isolado desta camera (zero contencao entre celulares).
 	camstream::ClockSync clock;
@@ -115,12 +116,14 @@ struct CameraSession {
 	std::atomic<bool> enabled{true};
 	std::atomic<bool> linkStarted{false};
 	std::atomic<bool> ndiAvailable{false};
-	std::atomic<bool> decodePaused{false};
 	std::atomic<bool> hadVideoInSession{false};
 	std::atomic<bool> placeholderOnAir{false};
 	std::atomic<bool> audioMuted{false};
 	std::atomic<long long> lastFrameMs{0};
+	std::atomic<long long> lastPlaceholderSendMs{0};
 	std::atomic<long> videoFrames{0};
+	std::atomic<long> lastRxVideoForWatchdog{0};
+	std::atomic<int> stalledVideoTicks{0};
 	std::atomic<long> videoDisplayed{0};
 	std::atomic<long> lastDisplayedForFps{0};
 	std::atomic<long> audioPackets{0};
@@ -271,44 +274,15 @@ void BridgeEngine::start(const EngineOptions &options)
 
 #ifdef CAMSTREAM_ENABLE_NDI
 	if (options_.enableNdi) {
-		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
-		startStandbyNdiLocked(ndiSourceName_);
+		const bool runtimeOk = bridge::ndi::Output::isRuntimeAvailable();
+		ndiRuntimeKnownAvailable_.store(runtimeOk);
+		if (!runtimeOk) {
+			appendLog("NDI indisponivel; instale o runtime em https://ndi.video");
+		}
 	}
 #endif
 
 	workerThread_ = std::thread(&BridgeEngine::workerLoop, this);
-}
-
-void BridgeEngine::startStandbyNdiLocked(const std::string &sourceName)
-{
-#ifdef CAMSTREAM_ENABLE_NDI
-	standbyNdi_.stop();
-	bridge::ndi::Output::Callbacks ncb;
-	ncb.onLog = [this](const std::string &m) { appendLog(m); };
-	ncb.onFirstConsumer = [this] {
-		standbyNdi_.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()),
-				      30, 1);
-		appendLog("NDI (espera): primeiro consumidor conectado");
-	};
-	const bool ok = standbyNdi_.start(sourceName, ncb);
-	standbyNdiActive_.store(ok);
-	if (ok) {
-		ndiRuntimeKnownAvailable_.store(true);
-	} else {
-		appendLog("NDI indisponivel; instale o runtime em https://ndi.video");
-	}
-#else
-	(void)sourceName;
-#endif
-}
-
-void BridgeEngine::stopStandbyNdiLocked()
-{
-#ifdef CAMSTREAM_ENABLE_NDI
-	if (standbyNdiActive_.exchange(false)) {
-		standbyNdi_.stop();
-	}
-#endif
 }
 
 void BridgeEngine::stop()
@@ -328,11 +302,7 @@ void BridgeEngine::stop()
 	}
 
 #ifdef CAMSTREAM_ENABLE_NDI
-	{
-		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
-		stopStandbyNdiLocked();
-		ndiRuntimeKnownAvailable_.store(false);
-	}
+	ndiRuntimeKnownAvailable_.store(false);
 #endif
 	camstream::Discovery::instance().stop();
 	closeLogFile();
@@ -470,12 +440,6 @@ void BridgeEngine::startSessionNdi(const std::shared_ptr<CameraSession> &s)
 	if (!options_.enableNdi || !running_.load())
 		return;
 
-	// Para a fonte NDI generica de espera assim que a primeira camera real sobe.
-	{
-		std::lock_guard<std::mutex> sl(standbyNdiMutex_);
-		stopStandbyNdiLocked();
-	}
-
 	std::string srcName;
 	{
 		std::lock_guard<std::mutex> ml(s->metaMutex);
@@ -511,18 +475,24 @@ void BridgeEngine::startSessionNdi(const std::shared_ptr<CameraSession> &s)
 		auto sp = weak.lock();
 		if (!sp)
 			return;
-		sp->decodePaused.store(false);
-		sp->ndi.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30,
-				  1);
+		const long long nowMs = nowSteadyMs();
+		const long long lastMs = sp->lastFrameMs.load();
+		if (lastMs == 0 || nowMs - lastMs > 500) {
+			sp->ndi.sendVideo(bridge::makePlaceholderArt(nowMs), 30,
+					  1);
+		}
 		sp->link.requestKeyframe();
 		appendLog("[" + sp->displayName() +
-			  "] NDI: primeiro consumidor conectado (placeholder + IDR)");
+			  "] NDI: consumidor conectado (IDR solicitado)");
 	};
 
 	const bool ok = s->ndi.start(srcName, ncb);
 	s->ndiAvailable.store(ok);
 	if (ok) {
 		ndiRuntimeKnownAvailable_.store(true);
+		// Envia 1 frame de placeholder inicial p/ anunciar formato 1080p30.
+		s->ndi.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30,
+				 1);
 	} else {
 		appendLog("[" + s->displayName() +
 			  "] NDI indisponivel; instale o runtime em https://ndi.video");
@@ -566,6 +536,9 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 				     : "Link: desconectado (aguardando reconexao)"));
 		if (!connected) {
 			sp->audioPeakSmoothed.store(0.0f);
+			sp->stalledVideoTicks.store(0);
+			std::lock_guard<std::mutex> lock(sp->mediaMutex);
+			sp->video.reset();
 		}
 	};
 	s->linkCb.onPlaceholder = [weak] {
@@ -588,6 +561,11 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		if (!sp)
 			return;
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
+		const long long lastMs = sp->lastFrameMs.load();
+		if (lastMs > 0 && nowSteadyMs() - lastMs > 800) {
+			// Retomada apos pausa/stop no celular: limpa DPB do D3D11VA.
+			sp->video.flush();
+		}
 		sp->video.setConfig(cfg, static_cast<int>(codec));
 	};
 	s->linkCb.onVideoFrame = [weak](const std::vector<std::uint8_t> &frame,
@@ -597,13 +575,12 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		if (!sp)
 			return;
 		sp->videoFrames++;
-		if (sp->decodePaused.load())
-			return;
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
 		sp->video.decode(
 			frame, static_cast<std::int64_t>(ptsUs), keyframe, true,
 			[&sp](const bridge::Nv12Frame &canvas) {
 				sp->videoDisplayed++;
+				sp->stalledVideoTicks.store(0);
 				sp->hadVideoInSession.store(true);
 				sp->placeholderOnAir.store(false);
 				sp->lastFrameMs.store(nowSteadyMs());
@@ -714,6 +691,10 @@ void BridgeEngine::stopSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		return;
 	s->linkStarted.store(false);
 	s->link.disconnect();
+	{
+		std::lock_guard<std::mutex> lock(s->mediaMutex);
+		s->video.reset();
+	}
 #ifdef CAMSTREAM_ENABLE_NDI
 	{
 		std::lock_guard<std::mutex> lock(s->ndiLifecycleMutex);
@@ -724,6 +705,7 @@ void BridgeEngine::stopSessionPipeline(const std::shared_ptr<CameraSession> &s)
 	s->placeholderOnAir.store(false);
 	s->hadVideoInSession.store(false);
 	s->currentFps.store(0);
+	s->stalledVideoTicks.store(0);
 	s->audioPeakSmoothed.store(0.0f);
 	s->lastAutoTally.store(-1);
 	s->switcherControllingTally.store(false);
@@ -917,13 +899,7 @@ void BridgeEngine::setNdiSourceName(const std::string &name)
 			return;
 		ndiSourceName_ = clean;
 	}
-	appendLog("Prefixo/fonte NDI padrao alterado para: " + clean);
-#ifdef CAMSTREAM_ENABLE_NDI
-	if (running_.load() && options_.enableNdi && standbyNdiActive_.load()) {
-		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
-		startStandbyNdiLocked(clean);
-	}
-#endif
+	appendLog("Prefixo NDI padrao alterado para: " + clean);
 }
 
 void BridgeEngine::selectDeviceById(const std::string &deviceId)
@@ -1037,11 +1013,18 @@ void BridgeEngine::workerLoop()
 						s->metaMutex);
 					srcName = s->ndiSourceName;
 				}
+				const std::string dispName = s->displayName();
 				const std::string fullNdi =
 					hostName + " (" + srcName + ")";
 				const auto res = resolveCorteTallyForSource(
-					api, srcName, fullNdi);
+					api, srcName, fullNdi, dispName);
 				if (api.reachable && res.matchedInput) {
+					{
+						std::lock_guard<std::mutex> ml(
+							s->metaMutex);
+						s->lastCorteMismatchSummary
+							.clear();
+					}
 					s->switcherControllingTally.store(true);
 					const int stateInt =
 						static_cast<int>(res.state);
@@ -1053,54 +1036,88 @@ void BridgeEngine::workerLoop()
 							s, res.state,
 							TallySource::CorteApi);
 					}
-				} else if (static_cast<TallySource>(
-						   s->tallySource.load()) ==
-					   TallySource::CorteApi) {
-					s->switcherControllingTally.store(
-						false);
+				} else {
 					if (api.reachable &&
-					    s->lastAutoTally.load() != 0) {
-						s->lastAutoTally.store(0);
-						applyTallyToSession(
-							s,
-							camstream::protocol::
-								TallyState::
-									Standby,
-							TallySource::None);
+					    !api.inputs.empty()) {
+						const std::string summary =
+							summarizeCorteInputs(
+								api);
+						bool shouldLog = false;
+						{
+							std::lock_guard<
+								std::mutex>
+								ml(s->metaMutex);
+							if (s->lastCorteMismatchSummary !=
+							    summary) {
+								s->lastCorteMismatchSummary =
+									summary;
+								shouldLog =
+									true;
+							}
+						}
+						if (shouldLog) {
+							appendLog(
+								"[" + dispName +
+								"] Corte/vMix (8088) ativo (PGM=" +
+								std::to_string(
+									api.activeInput) +
+								" PRV=" +
+								std::to_string(
+									api.previewInput) +
+								"), mas nenhuma entrada casou com '" +
+								srcName +
+								"' — entradas: " +
+								summary);
+						}
+					}
+					if (static_cast<TallySource>(
+						    s->tallySource.load()) ==
+					    TallySource::CorteApi) {
+						s->switcherControllingTally
+							.store(false);
+						if (api.reachable &&
+						    s->lastAutoTally.load() !=
+							    0) {
+							s->lastAutoTally.store(
+								0);
+							applyTallyToSession(
+								s,
+								camstream::protocol::
+									TallyState::
+										Standby,
+								TallySource::
+									None);
+						}
 					}
 				}
 			}
 		}
 #endif
 
-		// 3. Reenvio continuo do placeholder animado a 10 fps por fonte NDI ativa.
+		// 3. Reenvio continuo do placeholder animado por fonte NDI ativa:
+		// 10 fps com receptor conectado; 2 fps sem receptor p/ lock instantaneo ao reabrir o Corte.
 #ifdef CAMSTREAM_ENABLE_NDI
 		const long long nowMs = nowSteadyMs();
-		if (standbyNdiActive_.load()) {
-			std::lock_guard<std::mutex> lock(standbyNdiMutex_);
-			if (standbyNdi_.running()) {
-				if (standbyNdi_.connections() > 0) {
-					standbyNdi_.sendVideo(
-						bridge::makePlaceholderArt(
-							nowMs),
-						30, 1);
-				}
-				standbyNdi_.sendSilence(480);
-			}
-		}
 		for (auto &s : sessionsCopy) {
 			if (!s->enabled.load() || !s->ndi.running())
 				continue;
 			const int conns = s->ndi.connections();
-			s->decodePaused.store(conns == 0);
 			const long long lastMs = s->lastFrameMs.load();
 			const bool stale =
 				(lastMs == 0) || (nowMs - lastMs > 500);
 			s->placeholderOnAir.store(stale);
-			if (conns > 0 && stale) {
-				s->ndi.sendVideo(
-					bridge::makePlaceholderArt(nowMs), 30,
-					1);
+			if (stale) {
+				const long long intervalMs =
+					conns > 0 ? 100 : 500;
+				const long long lastPh =
+					s->lastPlaceholderSendMs.load();
+				if (nowMs - lastPh >= intervalMs) {
+					s->lastPlaceholderSendMs.store(nowMs);
+					s->ndi.sendVideo(
+						bridge::makePlaceholderArt(
+							nowMs),
+						30, 1);
+				}
 			}
 			if (s->audioPackets.load() == 0) {
 				s->ndi.sendSilence(480); // 10 ms @48 kHz
@@ -1108,7 +1125,7 @@ void BridgeEngine::workerLoop()
 		}
 #endif
 
-		// 4. Estatisticas 1x/s por camera e decaimento suave do medidor de audio.
+		// 4. Estatisticas 1x/s por camera, decaimento do medidor e watchdog do decoder.
 		if (nowTp - lastStatsTick >= std::chrono::seconds(1)) {
 			lastStatsTick = nowTp;
 			for (auto &s : sessionsCopy) {
@@ -1117,8 +1134,42 @@ void BridgeEngine::workerLoop()
 				const long disp = s->videoDisplayed.load();
 				const long prev =
 					s->lastDisplayedForFps.exchange(disp);
-				s->currentFps.store(
-					static_cast<int>(disp - prev));
+				const int fps = static_cast<int>(disp - prev);
+				s->currentFps.store(fps);
+
+				const long rxNow = s->videoFrames.load();
+				const long rxPrev =
+					s->lastRxVideoForWatchdog.exchange(
+						rxNow);
+				if (s->link.connected() && rxNow > rxPrev &&
+				    fps == 0) {
+					const int stalled =
+						++s->stalledVideoTicks;
+					if (stalled >= 2) {
+						s->stalledVideoTicks.store(0);
+						int errs = 0;
+						{
+							std::lock_guard<
+								std::mutex>
+								lock(s->mediaMutex);
+							errs = s->video
+								       .consecutiveErrors();
+							s->video.reset();
+						}
+						s->link.requestKeyframe();
+						appendLog(
+							"[" + s->displayName() +
+							"] watchdog: recebendo video sem decodificar (rx=" +
+							std::to_string(
+								rxNow - rxPrev) +
+							", errs=" +
+							std::to_string(errs) +
+							"), reiniciando decoder + IDR");
+					}
+				} else {
+					s->stalledVideoTicks.store(0);
+				}
+
 				s->audio.updateCompensation(
 					60.0, s->clock.skewPpm());
 				if (!s->link.connected()) {
@@ -1168,8 +1219,6 @@ EngineSnapshot BridgeEngine::snapshot() const
 #ifdef CAMSTREAM_ENABLE_NDI
 	if (ndiRuntimeKnownAvailable_.load())
 		anyNdiOk = true;
-	if (standbyNdiActive_.load())
-		totalNdiConns += standbyNdi_.connections();
 #endif
 
 	bool primaryAssigned = false;

@@ -41,6 +41,8 @@ public:
 	// Nome unico: sufixo estavel quando duplicado.
 	static std::string disambiguate(const std::string &name,
 					const std::vector<std::string> &taken);
+	// Verifica se o runtime NDI do usuario esta instalado sem criar fonte.
+	static bool isRuntimeAvailable();
 
 private:
 	void tallyLoop();

@@ -43,17 +43,42 @@ VideoDecoder::~VideoDecoder()
 	delete impl_;
 }
 
+void VideoDecoder::flush()
+{
+#ifdef CAMSTREAM_HAVE_FFMPEG
+	if (impl_->ctx)
+		avcodec_flush_buffers(impl_->ctx);
+#endif
+	errors_ = 0;
+}
+
+void VideoDecoder::reset()
+{
+#ifdef CAMSTREAM_HAVE_FFMPEG
+	if (impl_->ctx)
+		avcodec_free_context(&impl_->ctx);
+	if (impl_->hwDevice)
+		av_buffer_unref(&impl_->hwDevice);
+#endif
+	hwActive_ = false;
+	errors_ = 0;
+	codecId_ = 0;
+	config_.clear();
+}
+
 bool VideoDecoder::setConfig(const std::vector<std::uint8_t> &annexB,
 			     int codecId)
 {
-	if (annexB == config_ && codecId == codecId_)
-		return true; // mesmo SPS/PPS: nao reinicia
+	if (annexB == config_ && codecId == codecId_ && errors_ < 3)
+		return true; // mesmo SPS/PPS e decoder saudavel: nao reinicia
 	config_ = annexB;
 	codecId_ = codecId;
 	errors_ = 0;
 #ifdef CAMSTREAM_HAVE_FFMPEG
 	if (impl_->ctx)
 		avcodec_free_context(&impl_->ctx);
+	if (impl_->hwDevice)
+		av_buffer_unref(&impl_->hwDevice);
 	const AVCodec *codec = avcodec_find_decoder(
 		codecId == 2 ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
 	if (!codec) {
@@ -117,6 +142,13 @@ bool VideoDecoder::decode(const std::vector<std::uint8_t> &annexB,
 	impl_->packet->pts = ptsUs;
 	if (avcodec_send_packet(impl_->ctx, impl_->packet) < 0) {
 		errors_++;
+		if (errors_ >= 5 && !config_.empty()) {
+			log_("media: erros consecutivos no decoder, reiniciando limpo");
+			const auto savedCfg = config_;
+			const int savedCodec = codecId_;
+			reset();
+			setConfig(savedCfg, savedCodec);
+		}
 		return false;
 	}
 	bool ok = true;

@@ -205,6 +205,25 @@ int main()
 			api, "Altar & Som", "DAVID-EVE (Altar & Som)");
 		assert(rAltar.matchedInput &&
 		       rAltar.state == camstream::protocol::TallyState::Standby);
+
+		// Atributos alternativos (aspas simples / source= / fallback pelo nome da camera).
+		const std::string xmlAlt =
+			"<vmix><inputs>"
+			"<input number='1' source='DAVID-EVE (CamStream - Galaxy S23)' name='Camera Principal' />"
+			"<input number='2' title='Galaxy S22' />"
+			"</inputs><active>1</active><preview>2</preview></vmix>";
+		const auto apiAlt = bridge::parseCorteApiXml(xmlAlt);
+		assert(apiAlt.reachable && apiAlt.inputs.size() == 2);
+		const auto rAlt1 = bridge::resolveCorteTallyForSource(
+			apiAlt, "CamStream - Galaxy S23",
+			"DAVID-EVE (CamStream - Galaxy S23)", "Galaxy S23");
+		assert(rAlt1.matchedInput &&
+		       rAlt1.state == camstream::protocol::TallyState::Program);
+		const auto rAlt2 = bridge::resolveCorteTallyForSource(
+			apiAlt, "CamStream - Galaxy S22",
+			"DAVID-EVE (CamStream - Galaxy S22)", "Galaxy S22");
+		assert(rAlt2.matchedInput &&
+		       rAlt2.state == camstream::protocol::TallyState::Preview);
 	}
 
 	std::printf("bridge-tests: OK\n");

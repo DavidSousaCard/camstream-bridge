@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct CorteInput {
 	std::string title;
 	std::string shortTitle;
 	std::string innerText;
+	std::string rawElement; // tag completa + corpo (cobre atributos especificos de cada switcher)
 };
 
 struct CorteApiState {
@@ -80,18 +82,28 @@ inline std::string unescapeXmlEntities(const std::string &in)
 	return out;
 }
 
-inline std::string extractXmlAttr(const std::string &tag, const char *attrName)
+inline std::string extractXmlAttrCI(const std::string &tag,
+				    const char *attrName)
 {
-	const std::string key = std::string(attrName) + "=\"";
+	const std::string lowerTag = toLowerAscii(tag);
+	const std::string key = toLowerAscii(attrName) + "=";
 	std::size_t pos = 0;
-	while ((pos = tag.find(key, pos)) != std::string::npos) {
+	while ((pos = lowerTag.find(key, pos)) != std::string::npos) {
 		if (pos > 0 &&
 		    !std::isspace(static_cast<unsigned char>(tag[pos - 1]))) {
 			pos += key.size();
 			continue;
 		}
-		const std::size_t start = pos + key.size();
-		const std::size_t end = tag.find('"', start);
+		std::size_t valPos = pos + key.size();
+		if (valPos >= tag.size())
+			return {};
+		const char quote = tag[valPos];
+		if (quote != '"' && quote != '\'') {
+			pos = valPos;
+			continue;
+		}
+		const std::size_t start = valPos + 1;
+		const std::size_t end = tag.find(quote, start);
 		if (end == std::string::npos)
 			return {};
 		return unescapeXmlEntities(tag.substr(start, end - start));
@@ -132,9 +144,11 @@ inline CorteApiState parseCorteApiXml(const std::string &xml)
 	if (xml.empty())
 		return api;
 
+	const std::string lowerXml = detail::toLowerAscii(xml);
+
 	auto tagInt = [&](const char *tag) -> int {
 		const std::string open = std::string("<") + tag + ">";
-		const auto p = xml.find(open);
+		const auto p = lowerXml.find(open);
 		if (p == std::string::npos)
 			return -1;
 		return std::atoi(xml.c_str() + p + open.size());
@@ -142,12 +156,12 @@ inline CorteApiState parseCorteApiXml(const std::string &xml)
 
 	api.activeInput = tagInt("active");
 	api.previewInput = tagInt("preview");
-	api.reachable = (xml.find("<vmix") != std::string::npos ||
-			 xml.find("<inputs") != std::string::npos ||
+	api.reachable = (lowerXml.find("<vmix") != std::string::npos ||
+			 lowerXml.find("<inputs") != std::string::npos ||
 			 api.activeInput >= 0 || api.previewInput >= 0);
 
 	std::size_t pos = 0;
-	while ((pos = xml.find("<input ", pos)) != std::string::npos) {
+	while ((pos = lowerXml.find("<input ", pos)) != std::string::npos) {
 		const std::size_t end = xml.find('>', pos);
 		if (end == std::string::npos)
 			break;
@@ -157,22 +171,29 @@ inline CorteApiState parseCorteApiXml(const std::string &xml)
 
 		CorteInput inp;
 		const std::string numStr =
-			detail::extractXmlAttr(openTag, "number");
+			detail::extractXmlAttrCI(openTag, "number");
 		if (!numStr.empty())
 			inp.number = std::atoi(numStr.c_str());
-		inp.title = detail::extractXmlAttr(openTag, "title");
-		inp.shortTitle = detail::extractXmlAttr(openTag, "shortTitle");
+		inp.title = detail::extractXmlAttrCI(openTag, "title");
+		inp.shortTitle = detail::extractXmlAttrCI(openTag, "shortTitle");
 
 		if (!selfClosing) {
-			const std::size_t closePos = xml.find("</input>", end + 1);
+			const std::size_t closePos =
+				lowerXml.find("</input>", end + 1);
 			if (closePos != std::string::npos) {
 				inp.innerText = detail::unescapeXmlEntities(
-					xml.substr(end + 1, closePos - (end + 1)));
+					xml.substr(end + 1,
+						   closePos - (end + 1)));
+				inp.rawElement = detail::unescapeXmlEntities(
+					xml.substr(pos, closePos + 8 - pos));
 				pos = closePos + 8;
 			} else {
+				inp.rawElement =
+					detail::unescapeXmlEntities(openTag);
 				pos = end + 1;
 			}
 		} else {
+			inp.rawElement = detail::unescapeXmlEntities(openTag);
 			pos = end + 1;
 		}
 
@@ -185,7 +206,8 @@ inline CorteApiState parseCorteApiXml(const std::string &xml)
 
 inline CorteTallyResult resolveCorteTallyForSource(
 	const CorteApiState &api, const std::string &ndiSourceName,
-	const std::string &fullNdiName)
+	const std::string &fullNdiName,
+	const std::string &cameraDisplayName = std::string())
 {
 	CorteTallyResult res;
 	if (!api.reachable || ndiSourceName.empty())
@@ -194,17 +216,20 @@ inline CorteTallyResult resolveCorteTallyForSource(
 	const std::string fullLower = detail::toLowerAscii(fullNdiName);
 	const std::string srcLower = detail::toLowerAscii(ndiSourceName);
 	const std::string parenSrc = "(" + srcLower + ")";
+	const std::string dispLower = detail::toLowerAscii(cameraDisplayName);
 
 	// Prioridade decrescente de correspondencia para evitar colisao entre
-	// "Cam 1" e "Cam 10", ou "CamStream Bridge" e "CamStream Bridge - S22".
+	// "Cam 1" e "Cam 10", mas cobrindo qualquer atributo XML do switcher
+	// (title, shortTitle, name, source, ndiName ou texto interno).
 	int bestScore = 0;
 	int bestNumber = -1;
 
 	for (const auto &inp : api.inputs) {
-		const std::string fields[3] = {
+		const std::string fields[4] = {
 			detail::toLowerAscii(inp.title),
 			detail::toLowerAscii(inp.shortTitle),
 			detail::toLowerAscii(inp.innerText),
+			detail::toLowerAscii(inp.rawElement),
 		};
 
 		int score = 0;
@@ -213,12 +238,15 @@ inline CorteTallyResult resolveCorteTallyForSource(
 				continue;
 			if (!fullLower.empty() &&
 			    f.find(fullLower) != std::string::npos) {
-				score = std::max(score, 4);
+				score = std::max(score, 5);
 			} else if (f.find(parenSrc) != std::string::npos) {
-				score = std::max(score, 3);
+				score = std::max(score, 4);
 			} else if (f == srcLower) {
-				score = std::max(score, 3);
+				score = std::max(score, 4);
 			} else if (detail::containsBounded(f, srcLower)) {
+				score = std::max(score, 3);
+			} else if (dispLower.size() >= 3 &&
+				   detail::containsBounded(f, dispLower)) {
 				score = std::max(score, 2);
 			}
 		}
@@ -240,6 +268,22 @@ inline CorteTallyResult resolveCorteTallyForSource(
 	else
 		res.state = camstream::protocol::TallyState::Standby;
 	return res;
+}
+
+inline std::string summarizeCorteInputs(const CorteApiState &api)
+{
+	std::ostringstream oss;
+	for (std::size_t i = 0; i < api.inputs.size(); ++i) {
+		if (i > 0)
+			oss << ", ";
+		const auto &inp = api.inputs[i];
+		const std::string &label = !inp.title.empty() ? inp.title
+					   : !inp.shortTitle.empty()
+						   ? inp.shortTitle
+						   : inp.innerText;
+		oss << "#" << inp.number << "='" << label << "'";
+	}
+	return oss.str();
 }
 
 } // namespace bridge
