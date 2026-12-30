@@ -2,6 +2,7 @@
 #include <bridge/audio-comp.hpp>
 #include <bridge/canvas.hpp>
 #include <bridge/pingpong.hpp>
+#include "../src/engine/bridge-engine.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../src/outputs/ndi/ndi-output.hpp"
 #endif
@@ -103,6 +104,21 @@ int main()
 	// Placeholder visivel (barras): primeira barra cinza.
 	auto ph = bridge::makePlaceholder();
 	assert(ph.yPlane()[0] == 180 && ph.uvPlane()[0] == 128);
+
+	// Helpers puros do BridgeEngine (Fase 1: dB, ganho e status geral).
+	assert(bridge::linearPeakToDb(0.0f) == -60.0f);
+	assert(bridge::linearPeakToDb(1.0f) == 0.0f);
+	assert(bridge::linearPeakToDb(0.5f) < -5.9f &&
+	       bridge::linearPeakToDb(0.5f) > -6.1f);
+	assert(std::fabs(bridge::dbToLinearGain(0.0f) - 1.0f) < 1e-4f);
+	assert(bridge::dbToLinearGain(18.0f) > 7.9f &&
+	       bridge::dbToLinearGain(18.0f) < 8.0f);
+	assert(bridge::computeOverallStatus(true, true, false, 1) ==
+	       bridge::OverallStatus::OnAir);
+	assert(bridge::computeOverallStatus(false, true, true, 1) ==
+	       bridge::OverallStatus::NoSignal);
+	assert(bridge::computeOverallStatus(false, false, true, 0) ==
+	       bridge::OverallStatus::Waiting);
 
 	std::printf("bridge-tests: OK\n");
 	return 0;

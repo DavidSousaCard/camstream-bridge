@@ -28,9 +28,8 @@ jobs:
           New-Item -ItemType Directory -Force bridge-dl, payload/bridge | Out-Null
           gh run download --repo DavidSousaCard/camstream-bridge --name camstream-bridge-windows-x64 --dir bridge-dl
           if (-not (Test-Path bridge-dl/camstream-bridge.exe)) { throw 'bridge exe ausente' }
-          Copy-Item bridge-dl/camstream-bridge.exe payload/bridge/ -Force
-          Copy-Item bridge-dl/*.dll payload/bridge/ -Force
-          Get-ChildItem payload/bridge | Select-Object Name, Length
+          Copy-Item -Recurse bridge-dl/* payload/bridge/ -Force
+          Get-ChildItem -Recurse payload/bridge | Select-Object FullName, Length
 
       - name: Baixar Link
         shell: pwsh
@@ -95,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force portable/Bridge, portable/OBS-Plugin/data | Out-Null
-          Copy-Item payload/bridge/* portable/Bridge/ -Force
+          Copy-Item -Recurse payload/bridge/* portable/Bridge/ -Force
           Copy-Item payload/link/camstream-link.dll portable/OBS-Plugin/ -Force
           Copy-Item -Recurse payload/link/data/* portable/OBS-Plugin/data/ -Force
           Copy-Item installer/LICENCA.txt portable/ -Force

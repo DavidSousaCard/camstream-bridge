@@ -21,6 +21,15 @@ jobs:
           repository: DavidSousaCard/camstream-core
           path: camstream-core
 
+      - name: Instalar Qt 6.8.2 (LGPL dinamico)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
       - name: FFmpeg LGPL pinado
         shell: pwsh
         run: |
@@ -37,12 +46,14 @@ jobs:
           $conf = & deps/ffmpeg/bin/ffmpeg.exe -buildconf
           if ($conf -match '--enable-gpl|--enable-nonfree') { throw 'FFmpeg GPL proibido' }
 
-      - name: Build CLI e testes (Release)
+      - name: Build GUI Qt6, CLI e testes (Release)
         shell: pwsh
         env:
           FFMPEG_DIR: ${{ github.workspace }}/deps/ffmpeg
         run: |
-          cmake -S camstream-bridge -B build -G 'Visual Studio 17 2022' -A x64 "-DCAMSTREAM_CORE_DIR=${{ github.workspace }}/camstream-core"
+          cmake -S camstream-bridge -B build -G 'Visual Studio 17 2022' -A x64 `
+            "-DCAMSTREAM_CORE_DIR=${{ github.workspace }}/camstream-core" `
+            "-DCMAKE_PREFIX_PATH=$env:Qt6_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure falhou' }
           cmake --build build --config Release -j
           if ($LASTEXITCODE -ne 0) { throw 'build falhou' }
@@ -50,13 +61,20 @@ jobs:
           ./build/Release/bridge-tests.exe
           if ($LASTEXITCODE -ne 0) { throw 'testes falharam' }
 
-      - name: Empacotar apenas binarios de distribuicao
+      - name: Empacotar binarios de distribuicao (Bridge + Qt6 LGPL + FFmpeg LGPL)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/Release/camstream-bridge.exe dist/ -Force
           Copy-Item deps/ffmpeg/bin/*.dll dist/ -Force
-          Get-ChildItem dist | Select-Object Name, Length
+
+          $windeploy = Join-Path $env:Qt6_DIR 'bin\windeployqt.exe'
+          if (-not (Test-Path $windeploy)) { throw "windeployqt ausente em $windeploy" }
+          & $windeploy --release --no-translations --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime dist/camstream-bridge.exe
+          if ($LASTEXITCODE -ne 0) { throw 'windeployqt falhou' }
+          if (-not (Test-Path dist/Qt6Widgets.dll)) { throw 'Qt6Widgets.dll ausente apos windeployqt' }
+          if (-not (Test-Path dist/platforms/qwindows.dll)) { throw 'platforms/qwindows.dll ausente apos windeployqt' }
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length
 
       - name: Sem DLL NDI
         shell: pwsh
@@ -68,4 +86,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: camstream-bridge-windows-x64
-          path: dist/*
+          path: dist/**

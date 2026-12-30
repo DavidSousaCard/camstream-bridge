@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(camstream-bridge VERSION 0.2.0 LANGUAGES CXX)
+project(camstream-bridge VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -12,6 +12,7 @@ endif()
 add_subdirectory("${CAMSTREAM_CORE_DIR}" camstream-core-build)
 
 option(CAMSTREAM_ENABLE_NDI "Saida NDI (modulo removivel)" ON)
+option(CAMSTREAM_BUILD_GUI "Interface desktop Qt6 Widgets (LGPL dinamico)" ON)
 option(CAMSTREAM_BUILD_TESTS "Testes locais" ON)
 
 # FFmpeg LGPL dinamico: CI injeta o prefixo do lgpl-shared
@@ -53,25 +54,81 @@ if(CAMSTREAM_ENABLE_NDI)
   endif()
 endif()
 
-add_executable(camstream-bridge src/cli/main.cpp)
-if(WIN32)
-  target_sources(camstream-bridge PRIVATE
-    src/cli/camstream-bridge.rc
-    src/cli/camstream-bridge.manifest)
-endif()
-target_link_libraries(camstream-bridge PRIVATE bridge-media)
+# Motor headless reutilizavel pela GUI Qt6 (zero dependencia Qt).
+add_library(bridge-engine src/engine/bridge-engine.cpp)
+target_include_directories(bridge-engine PUBLIC include src)
+target_link_libraries(bridge-engine PUBLIC bridge-media)
 if(CAMSTREAM_ENABLE_NDI)
-  target_compile_definitions(camstream-bridge PRIVATE CAMSTREAM_ENABLE_NDI)
-  target_link_libraries(camstream-bridge PRIVATE bridge-output-ndi)
+  target_compile_definitions(bridge-engine PUBLIC CAMSTREAM_ENABLE_NDI)
+  target_link_libraries(bridge-engine PUBLIC bridge-output-ndi)
 endif()
 if(WIN32)
-  target_link_libraries(camstream-bridge PRIVATE ws2_32)
+  target_link_libraries(bridge-engine PUBLIC ws2_32)
+endif()
+
+# CLI headless preservado para testes/soak em terminal.
+add_executable(camstream-bridge-cli src/cli/main.cpp)
+target_link_libraries(camstream-bridge-cli PRIVATE bridge-media)
+if(CAMSTREAM_ENABLE_NDI)
+  target_compile_definitions(camstream-bridge-cli PRIVATE CAMSTREAM_ENABLE_NDI)
+  target_link_libraries(camstream-bridge-cli PRIVATE bridge-output-ndi)
+endif()
+if(WIN32)
+  target_link_libraries(camstream-bridge-cli PRIVATE ws2_32)
+endif()
+
+# Interface desktop Qt6 Widgets (LGPL dinamico) — executavel principal sem janela de console.
+set(HAS_QT6_GUI OFF)
+if(CAMSTREAM_BUILD_GUI)
+  find_package(Qt6 COMPONENTS Widgets Network QUIET)
+  if(Qt6_FOUND)
+    set(HAS_QT6_GUI ON)
+    set(CMAKE_AUTOMOC ON)
+    message(STATUS "Qt6 encontrado (${Qt6_VERSION}): compilando camstream-bridge GUI")
+    add_executable(camstream-bridge WIN32
+      src/ui/main-gui.cpp
+      src/ui/main-window.cpp
+      src/ui/main-window.hpp
+      src/ui/camera-card.cpp
+      src/ui/camera-card.hpp
+      src/ui/single-instance.cpp
+      src/ui/single-instance.hpp)
+    if(WIN32)
+      target_sources(camstream-bridge PRIVATE
+        src/cli/camstream-bridge.rc
+        src/cli/camstream-bridge.manifest)
+    endif()
+    target_link_libraries(camstream-bridge PRIVATE
+      bridge-engine
+      Qt6::Widgets
+      Qt6::Network)
+  else()
+    message(WARNING "Qt6 nao encontrado: compilando camstream-bridge como CLI fallback")
+  endif()
+endif()
+
+if(NOT HAS_QT6_GUI)
+  add_executable(camstream-bridge src/cli/main.cpp)
+  if(WIN32)
+    target_sources(camstream-bridge PRIVATE
+      src/cli/camstream-bridge.rc
+      src/cli/camstream-bridge.manifest)
+  endif()
+  target_link_libraries(camstream-bridge PRIVATE bridge-media)
+  if(CAMSTREAM_ENABLE_NDI)
+    target_compile_definitions(camstream-bridge PRIVATE CAMSTREAM_ENABLE_NDI)
+    target_link_libraries(camstream-bridge PRIVATE bridge-output-ndi)
+  endif()
+  if(WIN32)
+    target_link_libraries(camstream-bridge PRIVATE ws2_32)
+  endif()
 endif()
 
 if(CAMSTREAM_BUILD_TESTS)
   enable_testing()
   add_executable(bridge-tests tests/bridge-tests.cpp)
   target_include_directories(bridge-tests PRIVATE include src)
+  target_link_libraries(bridge-tests PRIVATE camstream::core)
   if(CAMSTREAM_ENABLE_NDI)
     target_compile_definitions(bridge-tests PRIVATE CAMSTREAM_ENABLE_NDI)
     target_link_libraries(bridge-tests PRIVATE bridge-output-ndi)

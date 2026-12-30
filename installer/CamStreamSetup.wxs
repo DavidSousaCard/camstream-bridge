@@ -85,9 +85,11 @@
       </Component>
     </ComponentGroup>
 
-    <!-- Bridge: DLLs LGPL do FFmpeg (inclusao automatica via WiX v5 <Files>) -->
+    <!-- Bridge: DLLs LGPL (FFmpeg + Qt6 + plugins platforms/styles) via WiX v5 <Files> -->
     <ComponentGroup Id="BridgeDllComponents" Directory="BRIDGEFOLDER">
-      <Files Include="$(var.PayloadDir)\bridge\*.dll" />
+      <Files Include="$(var.PayloadDir)\bridge\**">
+        <Exclude Files="$(var.PayloadDir)\bridge\camstream-bridge.exe" />
+      </Files>
     </ComponentGroup>
 
     <!-- Link: DLL do plugin OBS Studio -->

@@ -29,6 +29,9 @@ https://github.com/DavidSousaCard/camstream-link
 Os termos completos da GPL acompanham a instalacao.
 
 4. COMPONENTES DE TERCEIROS
+- Qt 6 (Core, Gui, Widgets, Network): bibliotecas sob LGPL v3,
+  ligadas dinamicamente. Codigo-fonte: https://www.qt.io
+  Voce pode substituir as DLLs do Qt 6 por versoes compativeis.
 - FFmpeg: bibliotecas sob LGPL v2.1 ou posterior, ligadas
   dinamicamente. Codigo-fonte e scripts de build:
   https://ffmpeg.org e https://github.com/BtbN/FFmpeg-Builds
@@ -76,6 +79,9 @@ https://github.com/DavidSousaCard/camstream-link
 Full GPL terms are installed alongside.
 
 4. THIRD-PARTY COMPONENTS
+- Qt 6 (Core, Gui, Widgets, Network): LGPL v3 libraries,
+  dynamically linked. Source code: https://www.qt.io
+  You may replace the Qt 6 DLLs with compatible versions.
 - FFmpeg: LGPL v2.1-or-later libraries, dynamically linked. Source
   and build scripts: https://ffmpeg.org and
   https://github.com/BtbN/FFmpeg-Builds
