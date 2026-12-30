@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(camstream-bridge VERSION 0.3.0 LANGUAGES CXX)
+project(camstream-bridge VERSION 0.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -87,6 +87,8 @@ if(CAMSTREAM_BUILD_GUI)
     message(STATUS "Qt6 encontrado (${Qt6_VERSION}): compilando camstream-bridge GUI")
     add_executable(camstream-bridge WIN32
       src/ui/main-gui.cpp
+      src/ui/app-settings.cpp
+      src/ui/app-settings.hpp
       src/ui/main-window.cpp
       src/ui/main-window.hpp
       src/ui/camera-card.cpp

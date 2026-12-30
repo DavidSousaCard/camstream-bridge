@@ -3,6 +3,7 @@
 #include <bridge/canvas.hpp>
 #include <bridge/pingpong.hpp>
 #include "../src/engine/bridge-engine.hpp"
+#include "../src/engine/diag-archive.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../src/outputs/ndi/ndi-output.hpp"
 #endif
@@ -119,6 +120,25 @@ int main()
 	       bridge::OverallStatus::NoSignal);
 	assert(bridge::computeOverallStatus(false, false, true, 0) ==
 	       bridge::OverallStatus::Waiting);
+
+	// Escritor ZIP puro (CRC-32 IEEE + estrutura PK\x03\x04 / PK\x01\x02 / PK\x05\x06).
+	{
+		const char *vec = "123456789";
+		const auto crc = bridge::crc32Ieee(
+			reinterpret_cast<const std::uint8_t *>(vec), 9);
+		assert(crc == 0xCBF43926u);
+
+		const auto zip = bridge::buildZipArchive({
+			{"diagnostico.txt", "ok=1\n"},
+			{"logs/bridge-20261230.log", "[12:00:00] teste\n"},
+		});
+		assert(zip.size() > 64);
+		assert(zip[0] == 0x50 && zip[1] == 0x4B && zip[2] == 0x03 &&
+		       zip[3] == 0x04);
+		const std::size_t n = zip.size();
+		assert(zip[n - 22] == 0x50 && zip[n - 21] == 0x4B &&
+		       zip[n - 20] == 0x05 && zip[n - 19] == 0x06);
+	}
 
 	std::printf("bridge-tests: OK\n");
 	return 0;

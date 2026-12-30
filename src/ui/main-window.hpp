@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../engine/bridge-engine.hpp"
+#include "app-settings.hpp"
 #include "camera-card.hpp"
 #include "theme.hpp"
 
@@ -25,7 +26,10 @@ namespace bridge::ui {
 class MainWindow : public QMainWindow {
 	Q_OBJECT
 public:
-	explicit MainWindow(BridgeEngine &engine, QWidget *parent = nullptr);
+	explicit MainWindow(BridgeEngine &engine,
+			    const BridgeSettings &initialSettings,
+			    const QString &logsDir,
+			    QWidget *parent = nullptr);
 	~MainWindow() override;
 
 	void bringToFront();
@@ -47,11 +51,14 @@ private:
 	void updateTrayState(const EngineSnapshot &snap);
 	void checkCriticalNotifications(const EngineSnapshot &snap);
 	void exportDiagnostics();
+	void openLogsFolder();
 	void showAboutDialog();
 	void quitApplication();
+	void persistSettings();
 
 	BridgeEngine &engine_;
-	bool minimizeToTray_ = true;
+	BridgeSettings settings_;
+	QString logsDir_;
 	bool forceQuit_ = false;
 	TrayIndicator lastTrayIndicator_ = TrayIndicator::Gray;
 	bool prevStreaming_ = false;
@@ -79,6 +86,9 @@ private:
 	QLineEdit *editNdiName_ = nullptr;
 	QPushButton *btnApplyNdiName_ = nullptr;
 	QCheckBox *chkMinimizeToTray_ = nullptr;
+	QCheckBox *chkStartWithSystem_ = nullptr;
+	QCheckBox *chkAutoReconnect_ = nullptr;
+	QLineEdit *editLogsDir_ = nullptr;
 	QPlainTextEdit *logViewer_ = nullptr;
 
 	// Bandeja

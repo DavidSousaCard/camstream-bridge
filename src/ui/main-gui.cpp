@@ -1,5 +1,6 @@
 /* CamStream Bridge — ponto de entrada GUI Qt6 (sem janela de console). */
 #include "../engine/bridge-engine.hpp"
+#include "app-settings.hpp"
 #include "main-window.hpp"
 #include "single-instance.hpp"
 #include "theme.hpp"
@@ -13,7 +14,7 @@ int main(int argc, char **argv)
 {
 	QApplication app(argc, argv);
 	app.setApplicationName("CamStream Bridge");
-	app.setOrganizationName("Duo Midia & Apps");
+	app.setOrganizationName("DuoMidia");
 	app.setApplicationVersion(bridge::ui::kAppVersion);
 	app.setQuitOnLastWindowClosed(false);
 	app.setStyleSheet(bridge::ui::buildAppStylesheet());
@@ -38,12 +39,17 @@ int main(int argc, char **argv)
 	bridge::ui::SingleInstanceGuard singleInstance(
 		"CamStreamBridge_SingleInstance_v1");
 	if (!singleInstance.tryLock()) {
-		// Ja existe uma instancia rodando (ja pedimos para traze-la a frente).
 		return 0;
 	}
 
+	const bridge::ui::BridgeSettings saved = bridge::ui::AppSettingsStore::load();
+	const QString logsDir = bridge::ui::AppSettingsStore::logsDirectoryPath();
+
 	bridge::EngineOptions engOpt;
-	engOpt.preferredDeviceName = parser.value(optDevice).toStdString();
+	engOpt.preferredDeviceName =
+		parser.isSet(optDevice)
+			? parser.value(optDevice).toStdString()
+			: saved.preferredDeviceName.toStdString();
 	const QString manualIp = parser.value(optIp);
 	if (!manualIp.isEmpty()) {
 		const int colon = manualIp.lastIndexOf(':');
@@ -55,12 +61,18 @@ int main(int argc, char **argv)
 			engOpt.manualIp = manualIp.toStdString();
 		}
 	}
+	engOpt.ndiSourceName = saved.ndiSourceName.toStdString();
+	engOpt.tallyMode = saved.tallyMode;
+	engOpt.audioGainDb = saved.audioGainDb;
+	engOpt.audioMuted = saved.audioMuted;
+	engOpt.autoReconnect = saved.autoReconnect;
+	engOpt.logDir = logsDir.toStdString();
 	engOpt.enableNdi = !parser.isSet(optNoNdi);
 
 	bridge::BridgeEngine engine;
 	engine.start(engOpt);
 
-	bridge::ui::MainWindow window(engine);
+	bridge::ui::MainWindow window(engine, saved, logsDir);
 	QObject::connect(&singleInstance,
 			 &bridge::ui::SingleInstanceGuard::raiseRequested,
 			 &window, &bridge::ui::MainWindow::bringToFront);

@@ -5,7 +5,9 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFrame>
@@ -14,12 +16,16 @@
 #include <QScrollArea>
 #include <QTextCursor>
 #include <QTextStream>
+#include <QUrl>
 #include <cmath>
 
 namespace bridge::ui {
 
-MainWindow::MainWindow(BridgeEngine &engine, QWidget *parent)
-	: QMainWindow(parent), engine_(engine)
+MainWindow::MainWindow(BridgeEngine &engine,
+		       const BridgeSettings &initialSettings,
+		       const QString &logsDir, QWidget *parent)
+	: QMainWindow(parent), engine_(engine), settings_(initialSettings),
+	  logsDir_(logsDir)
 {
 	setWindowTitle("CamStream Bridge");
 	setMinimumSize(720, 520);
@@ -68,13 +74,18 @@ void MainWindow::bringToFront()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-	if (!forceQuit_ && minimizeToTray_ && trayIcon_ &&
+	if (!forceQuit_ && settings_.minimizeToTray && trayIcon_ &&
 	    QSystemTrayIcon::isSystemTrayAvailable()) {
 		hide();
 		event->ignore();
 		return;
 	}
 	event->accept();
+}
+
+void MainWindow::persistSettings()
+{
+	AppSettingsStore::save(settings_);
 }
 
 void MainWindow::quitApplication()
@@ -201,32 +212,45 @@ QWidget *MainWindow::buildSettingsTab()
 
 	auto *gainRow = new QHBoxLayout();
 	gainRow->setSpacing(10);
-	lblGainValue_ = new QLabel("Ganho: +18 dB", audioCard);
+	const int initGain = static_cast<int>(std::lround(settings_.audioGainDb));
+	lblGainValue_ = new QLabel(
+		QString("Ganho: %1%2 dB").arg(initGain >= 0 ? "+" : "").arg(initGain),
+		audioCard);
 	lblGainValue_->setFixedWidth(108);
 	gainRow->addWidget(lblGainValue_);
 
 	sliderGain_ = new QSlider(Qt::Horizontal, audioCard);
 	sliderGain_->setRange(-12, 30);
-	sliderGain_->setValue(18);
+	sliderGain_->setValue(initGain);
 	connect(sliderGain_, &QSlider::valueChanged, this, [this](int val) {
 		lblGainValue_->setText(
 			QString("Ganho: %1%2 dB").arg(val >= 0 ? "+" : "").arg(val));
-		engine_.setAudioGainDb(static_cast<float>(val));
+		settings_.audioGainDb = static_cast<float>(val);
+		engine_.setAudioGainDb(settings_.audioGainDb);
+		persistSettings();
 	});
 	gainRow->addWidget(sliderGain_, 1);
 
 	settingsAudioMeter_ = new MiniAudioMeter(audioCard);
 	gainRow->addWidget(settingsAudioMeter_);
 
-	btnMuteAudio_ = new QPushButton("Mudo", audioCard);
+	btnMuteAudio_ = new QPushButton(settings_.audioMuted ? "Mutado" : "Mudo",
+					audioCard);
 	btnMuteAudio_->setCheckable(true);
+	btnMuteAudio_->setChecked(settings_.audioMuted);
+	if (settings_.audioMuted) {
+		btnMuteAudio_->setStyleSheet(
+			"background-color: #C81E2B; color: #FFFFFF;");
+	}
 	btnMuteAudio_->setCursor(Qt::PointingHandCursor);
 	connect(btnMuteAudio_, &QPushButton::toggled, this, [this](bool muted) {
+		settings_.audioMuted = muted;
 		engine_.setAudioMuted(muted);
 		btnMuteAudio_->setText(muted ? "Mutado" : "Mudo");
 		btnMuteAudio_->setStyleSheet(
 			muted ? "background-color: #C81E2B; color: #FFFFFF;"
 			      : "");
+		persistSettings();
 	});
 	gainRow->addWidget(btnMuteAudio_);
 	al->addLayout(gainRow);
@@ -239,7 +263,7 @@ QWidget *MainWindow::buildSettingsTab()
 	nl->setContentsMargins(16, 14, 16, 14);
 	nl->setSpacing(10);
 
-	auto *lblNdiHeader = new QLabel("Tally e Fonte NDI", ndiCard);
+	auto *lblNdiHeader = new QLabel("Tally, Fonte NDI e Comportamento", ndiCard);
 	lblNdiHeader->setStyleSheet("font-size: 14px; font-weight: 800;");
 	nl->addWidget(lblNdiHeader);
 
@@ -254,13 +278,19 @@ QWidget *MainWindow::buildSettingsTab()
 	comboTallyMode_->addItem("Manual (botões no painel / bandeja)",
 				 static_cast<int>(TallyMode::Manual));
 	comboTallyMode_->addItem("Desligado", static_cast<int>(TallyMode::Off));
+	const int tallyIdx = comboTallyMode_->findData(
+		static_cast<int>(settings_.tallyMode));
+	if (tallyIdx >= 0)
+		comboTallyMode_->setCurrentIndex(tallyIdx);
 	connect(comboTallyMode_, &QComboBox::currentIndexChanged, this,
 		[this](int idx) {
 			if (idx < 0)
 				return;
 			const auto mode = static_cast<TallyMode>(
 				comboTallyMode_->itemData(idx).toInt());
+			settings_.tallyMode = mode;
 			engine_.setTallyMode(mode);
+			persistSettings();
 		});
 	tallyModeRow->addWidget(comboTallyMode_, 1);
 	nl->addLayout(tallyModeRow);
@@ -270,32 +300,78 @@ QWidget *MainWindow::buildSettingsTab()
 	lblNdiName->setFixedWidth(130);
 	ndiNameRow->addWidget(lblNdiName);
 
-	editNdiName_ = new QLineEdit("CamStream Bridge", ndiCard);
+	editNdiName_ = new QLineEdit(settings_.ndiSourceName, ndiCard);
 	ndiNameRow->addWidget(editNdiName_, 1);
 
 	btnApplyNdiName_ = new QPushButton("Aplicar", ndiCard);
 	btnApplyNdiName_->setCursor(Qt::PointingHandCursor);
 	connect(btnApplyNdiName_, &QPushButton::clicked, this, [this] {
 		const QString clean = editNdiName_->text().trimmed();
-		if (!clean.isEmpty())
-			engine_.setNdiSourceName(clean.toStdString());
+		if (clean.isEmpty())
+			return;
+		settings_.ndiSourceName = clean;
+		engine_.setNdiSourceName(clean.toStdString());
+		persistSettings();
 	});
 	ndiNameRow->addWidget(btnApplyNdiName_);
 	nl->addLayout(ndiNameRow);
 
 	chkMinimizeToTray_ =
 		new QCheckBox("Minimizar para a bandeja ao fechar a janela", ndiCard);
-	chkMinimizeToTray_->setChecked(true);
+	chkMinimizeToTray_->setChecked(settings_.minimizeToTray);
 	connect(chkMinimizeToTray_, &QCheckBox::toggled, this,
-		[this](bool checked) { minimizeToTray_ = checked; });
+		[this](bool checked) {
+			settings_.minimizeToTray = checked;
+			persistSettings();
+		});
 	nl->addWidget(chkMinimizeToTray_);
 
-	auto *lblPhase2Note = new QLabel(
-		"Persistência em arquivo, iniciar com o Windows e pasta de logs entram na Fase 2.",
-		ndiCard);
-	lblPhase2Note->setObjectName("MutedLabel");
-	lblPhase2Note->setStyleSheet("color: #B8AEC9; font-size: 12px;");
-	nl->addWidget(lblPhase2Note);
+	chkAutoReconnect_ =
+		new QCheckBox("Reconexão automática ao celular", ndiCard);
+	chkAutoReconnect_->setChecked(settings_.autoReconnect);
+	connect(chkAutoReconnect_, &QCheckBox::toggled, this,
+		[this](bool checked) {
+			settings_.autoReconnect = checked;
+			engine_.setAutoReconnect(checked);
+			persistSettings();
+		});
+	nl->addWidget(chkAutoReconnect_);
+
+#ifdef _WIN32
+	const QString startLabel =
+		"Iniciar com o Windows (minimizado na bandeja)";
+#else
+	const QString startLabel =
+		"Iniciar com o sistema (minimizado na bandeja)";
+#endif
+	chkStartWithSystem_ = new QCheckBox(startLabel, ndiCard);
+	chkStartWithSystem_->setChecked(
+		AppSettingsStore::isStartWithSystemEnabled());
+	connect(chkStartWithSystem_, &QCheckBox::toggled, this,
+		[this](bool checked) {
+			if (!AppSettingsStore::setStartWithSystemEnabled(checked)) {
+				QMessageBox::warning(
+					this, "Inicialização automática",
+					"Não foi possível alterar a opção de inicialização com o sistema.");
+			}
+		});
+	nl->addWidget(chkStartWithSystem_);
+
+	auto *logsRow = new QHBoxLayout();
+	auto *lblLogsDir = new QLabel("Pasta de logs:", ndiCard);
+	lblLogsDir->setFixedWidth(130);
+	logsRow->addWidget(lblLogsDir);
+
+	editLogsDir_ = new QLineEdit(QDir::toNativeSeparators(logsDir_), ndiCard);
+	editLogsDir_->setReadOnly(true);
+	logsRow->addWidget(editLogsDir_, 1);
+
+	auto *btnOpenLogs = new QPushButton("Abrir pasta", ndiCard);
+	btnOpenLogs->setCursor(Qt::PointingHandCursor);
+	connect(btnOpenLogs, &QPushButton::clicked, this,
+		&MainWindow::openLogsFolder);
+	logsRow->addWidget(btnOpenLogs);
+	nl->addLayout(logsRow);
 	layout->addWidget(ndiCard);
 
 	// Cartao Log ao vivo
@@ -640,30 +716,31 @@ void MainWindow::checkCriticalNotifications(const EngineSnapshot &snap)
 	prevStreaming_ = anyStreaming;
 }
 
+void MainWindow::openLogsFolder()
+{
+	QDir().mkpath(logsDir_);
+	QDesktopServices::openUrl(QUrl::fromLocalFile(logsDir_));
+}
+
 void MainWindow::exportDiagnostics()
 {
 	const QString defaultName =
-		QString("camstream-bridge-diagnostico-%1.txt")
+		QString("camstream-bridge-diagnostico-%1.zip")
 			.arg(QDateTime::currentDateTime().toString(
 				"yyyyMMdd-HHmmss"));
 	const QString path = QFileDialog::getSaveFileName(
-		this, "Salvar diagnóstico do CamStream Bridge", defaultName,
-		"Arquivos de texto (*.txt)");
+		this, "Exportar diagnóstico do CamStream Bridge", defaultName,
+		"Pacote ZIP (*.zip)");
 	if (path.isEmpty())
 		return;
 
-	QFile f(path);
-	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate |
-		    QIODevice::Text)) {
-		QMessageBox::warning(this, "Erro ao salvar",
-				     "Não foi possível gravar o arquivo de diagnóstico.");
+	if (!engine_.exportDiagnosticZip(path.toStdString())) {
+		QMessageBox::warning(this, "Erro ao exportar",
+				     "Não foi possível gravar o arquivo ZIP de diagnóstico.");
 		return;
 	}
-	QTextStream ts(&f);
-	ts << QString::fromStdString(engine_.exportDiagnosticText());
-	f.close();
 	QMessageBox::information(this, "Diagnóstico exportado",
-				 "Relatório salvo com sucesso em:\n" + path);
+				 "Pacote ZIP de diagnóstico salvo em:\n" + path);
 }
 
 void MainWindow::showAboutDialog()

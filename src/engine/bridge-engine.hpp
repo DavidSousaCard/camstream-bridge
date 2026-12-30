@@ -90,6 +90,8 @@ struct EngineSnapshot {
 	TallyMode tallyMode = TallyMode::Auto;
 	float audioGainDb = 18.0f;
 	bool audioMuted = false;
+	bool autoReconnect = true;
+	std::string logDir;
 	std::vector<CameraSnapshot> cameras;
 	std::vector<std::string> recentLogs;
 };
@@ -102,6 +104,9 @@ struct EngineOptions {
 	bool enableNdi = true;
 	TallyMode tallyMode = TallyMode::Auto;
 	float audioGainDb = 18.0f;
+	bool audioMuted = false;
+	bool autoReconnect = true;
+	std::string logDir;
 };
 
 // Funcoes puras testaveis em bridge-tests (sem rede/UI).
@@ -145,11 +150,13 @@ public:
 
 	EngineSnapshot snapshot() const;
 	std::string exportDiagnosticText() const;
+	bool exportDiagnosticZip(const std::string &zipPath) const;
 
 	void setManualTally(camstream::protocol::TallyState state);
 	void setTallyMode(TallyMode mode);
 	void setAudioGainDb(float db);
 	void setAudioMuted(bool muted);
+	void setAutoReconnect(bool enabled);
 	void setNdiSourceName(const std::string &name);
 	void selectDeviceById(const std::string &deviceId);
 	void addManualDevice(const std::string &ip, std::uint16_t port);
@@ -157,6 +164,8 @@ public:
 private:
 	void workerLoop();
 	void appendLog(const std::string &msg);
+	void initLogFile(const std::string &logDir);
+	void closeLogFile();
 	void applyTallyToLink(camstream::protocol::TallyState state,
 			      TallySource source);
 	void startNdiLocked(const std::string &sourceName);
@@ -193,10 +202,14 @@ private:
 	int activeHeight_ = 0;
 	camstream::PhoneStatus phoneStatus_;
 	std::deque<std::string> logRing_;
+	std::string logDir_;
+	std::string currentLogFilePath_;
+	std::FILE *logFile_ = nullptr;
 
 	std::atomic<bool> ndiAvailable_{false};
 	std::atomic<bool> decodePaused_{false};
 	std::atomic<bool> linkStarted_{false};
+	std::atomic<bool> autoReconnect_{true};
 	std::atomic<bool> hadVideoInSession_{false};
 	std::atomic<bool> placeholderOnAir_{false};
 	std::atomic<long long> lastFrameMs_{0};

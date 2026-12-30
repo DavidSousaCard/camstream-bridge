@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
   <?ifndef MyAppVersion ?>
-    <?define MyAppVersion = "1.3.0" ?>
+    <?define MyAppVersion = "1.4.1" ?>
   <?endif?>
   <?ifndef PayloadDir ?>
     <?define PayloadDir = "payload" ?>
@@ -24,18 +23,28 @@
     <MajorUpgrade DowngradeErrorMessage="Uma versao mais recente do [ProductName] ja esta instalada." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
 
-    <!-- Deteccao basica do diretorio do OBS Studio no registro -->
-    <Property Id="OBS_DIR">
-      <RegistrySearch Id="ObsDirLm64" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="raw" Bitness="always64" />
-      <RegistrySearch Id="ObsDirLm32" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="raw" Bitness="always32" />
-      <RegistrySearch Id="ObsDirCu" Root="HKCU" Key="SOFTWARE\OBS Studio" Type="raw" />
-    </Property>
+    <!-- Propriedades das duas checkboxes reais da tela de selecao (marcadas por padrao) -->
+    <Property Id="INSTALL_LINK" Value="1" />
+    <Property Id="INSTALL_BRIDGE" Value="1" />
 
-    <!-- Layout da DLL do plugin: OBS >= 33 na raiz, OBS < 33 em bin\64bit.
-         O workflow define OBS_NEW_LAYOUT=1 apenas quando quiser gerar build especifico OBS 33+. -->
-    <?ifndef ObsNewLayout ?>
-      <?define ObsNewLayout = "0" ?>
-    <?endif?>
+    <!-- Deteccao nativa via AppSearch se OBS Studio >= 33 esta instalado -->
+    <Property Id="OBS_V33_PLUS">
+      <RegistrySearch Id="ObsReg64" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="directory" Bitness="always64">
+        <DirectorySearch Id="ObsBin64" Path="bin" Depth="2">
+          <FileSearch Id="ObsExe64" Name="obs64.exe" MinVersion="33.0.0.0" />
+        </DirectorySearch>
+      </RegistrySearch>
+      <RegistrySearch Id="ObsReg32" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="directory" Bitness="always32">
+        <DirectorySearch Id="ObsBin32" Path="bin" Depth="2">
+          <FileSearch Id="ObsExe32" Name="obs64.exe" MinVersion="33.0.0.0" />
+        </DirectorySearch>
+      </RegistrySearch>
+      <RegistrySearch Id="ObsRegCu" Root="HKCU" Key="SOFTWARE\OBS Studio" Type="directory">
+        <DirectorySearch Id="ObsBinCu" Path="bin" Depth="2">
+          <FileSearch Id="ObsExeCu" Name="obs64.exe" MinVersion="33.0.0.0" />
+        </DirectorySearch>
+      </RegistrySearch>
+    </Property>
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="CamStream">
@@ -60,7 +69,7 @@
       <Directory Id="AppMenuFolder" Name="CamStream" />
     </StandardDirectory>
 
-    <!-- Bridge: binario principal + licenca -->
+    <!-- Bridge: binario principal + licenca + atalho no Menu Iniciar (sem Startup) -->
     <ComponentGroup Id="BridgeCoreComponents" Directory="BRIDGEFOLDER">
       <Component Id="BridgeExeComponent" Bitness="always64">
         <File Id="BridgeExe" Source="$(var.PayloadDir)\bridge\camstream-bridge.exe" KeyPath="yes" />
@@ -92,20 +101,15 @@
       </Files>
     </ComponentGroup>
 
-    <!-- Link: DLL do plugin OBS Studio -->
-    <?if $(var.ObsNewLayout) = "1" ?>
-      <ComponentGroup Id="LinkDllComponents" Directory="LinkPluginDir">
-        <Component Id="LinkDllComponent" Bitness="always64">
-          <File Id="LinkDll" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
-        </Component>
-      </ComponentGroup>
-    <?else?>
-      <ComponentGroup Id="LinkDllComponents" Directory="LinkBin64Dir">
-        <Component Id="LinkDllComponent" Bitness="always64">
-          <File Id="LinkDll" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
-        </Component>
-      </ComponentGroup>
-    <?endif?>
+    <!-- Link: instala DLL na raiz para OBS >= 33 ou em bin\64bit para OBS 31/32 -->
+    <ComponentGroup Id="LinkDllComponents">
+      <Component Id="LinkDllV33Component" Directory="LinkPluginDir" Bitness="always64" Condition="OBS_V33_PLUS">
+        <File Id="LinkDllV33" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="LinkDllLegacyComponent" Directory="LinkBin64Dir" Bitness="always64" Condition="NOT OBS_V33_PLUS">
+        <File Id="LinkDllLegacy" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
 
     <!-- Link: arquivos de dados (locale + placeholder) -->
     <ComponentGroup Id="LinkDataComponents" Directory="LinkDataDir">
@@ -124,7 +128,7 @@
 
     <Feature Id="FeatureBridge"
              Title="CamStream Bridge — cliente NDI"
-             Description="Instala o CamStream Bridge para uso com vMix, Corte e outros programas via NDI."
+             Description="Instala o CamStream Bridge para uso com vMix, Corte, SMIX e outros programas via NDI."
              Level="1"
              Display="expand"
              AllowAbsent="yes">
@@ -132,7 +136,81 @@
       <ComponentGroupRef Id="BridgeDllComponents" />
     </Feature>
 
-    <ui:WixUI Id="WixUI_FeatureTree" />
+    <!-- Assistente proprio com 2 checkboxes reais em vez da arvore de disquetes -->
+    <UI Id="CamStreamUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" Bold="yes" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes" />
+
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="CamStreamComponentsDlg" Width="370" Height="270" Title="Instalação do [ProductName]">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Escolher componentes" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Text="Marque o que deseja instalar neste computador." />
+
+        <Control Id="ChkLink" Type="CheckBox" X="24" Y="68" Width="320" Height="18" Property="INSTALL_LINK" CheckBoxValue="1" Text="CamStream Link — plugin nativo para OBS Studio" />
+        <Control Id="DescLink" Type="Text" X="40" Y="88" Width="308" Height="28" Transparent="yes" NoPrefix="yes" Text="Instala o plugin em ProgramData\obs-studio\plugins (detecta OBS 31/32 e OBS 33+ automaticamente)." />
+
+        <Control Id="ChkBridge" Type="CheckBox" X="24" Y="128" Width="320" Height="18" Property="INSTALL_BRIDGE" CheckBoxValue="1" Text="CamStream Bridge — cliente NDI (vMix, Corte, SMIX e outros)" />
+        <Control Id="DescBridge" Type="Text" X="40" Y="148" Width="308" Height="28" Transparent="yes" NoPrefix="yes" Text="Instala o aplicativo desktop com bandeja do sistema e saída NDI (requer NDI Runtime do usuário)." />
+
+        <Control Id="HintNone" Type="Text" X="24" Y="196" Width="320" Height="18" Transparent="yes" NoPrefix="yes" Text="Selecione pelo menos um componente para continuar.">
+          <Condition Action="show" Condition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE" />
+          <Condition Action="hide" Condition="INSTALL_LINK OR INSTALL_BRIDGE" />
+        </Control>
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Voltar" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Avançar">
+          <Condition Action="disable" Condition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE" />
+          <Condition Action="enable" Condition="INSTALL_LINK OR INSTALL_BRIDGE" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancelar">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="CamStreamComponentsDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+
+      <Publish Dialog="CamStreamComponentsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="CamStreamComponentsDlg" Control="Next" Event="AddLocal" Value="FeatureLink" Order="1" Condition="INSTALL_LINK = &quot;1&quot;" />
+      <Publish Dialog="CamStreamComponentsDlg" Control="Next" Event="Remove" Value="FeatureLink" Order="2" Condition="NOT INSTALL_LINK" />
+      <Publish Dialog="CamStreamComponentsDlg" Control="Next" Event="AddLocal" Value="FeatureBridge" Order="3" Condition="INSTALL_BRIDGE = &quot;1&quot;" />
+      <Publish Dialog="CamStreamComponentsDlg" Control="Next" Event="Remove" Value="FeatureBridge" Order="4" Condition="NOT INSTALL_BRIDGE" />
+      <Publish Dialog="CamStreamComponentsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="5" Condition="INSTALL_LINK OR INSTALL_BRIDGE" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CamStreamComponentsDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="CamStreamComponentsDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+    <UIRef Id="WixUI_ErrorProgressText" />
     <WixVariable Id="WixUILicenseRtf" Value="LICENCA.rtf" />
   </Package>
 </Wix>
