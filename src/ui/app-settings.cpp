@@ -70,6 +70,8 @@ BridgeSettings AppSettingsStore::load()
 	s.ndiSourceName = ndiName.isEmpty() ? QString("CamStream Bridge") : ndiName;
 
 	s.minimizeToTray = ini.value("ui/minimize_to_tray", true).toBool();
+	s.showPreviewThumbnails =
+		ini.value("ui/show_preview_thumbnails", true).toBool();
 	s.autoReconnect = ini.value("connection/auto_reconnect", true).toBool();
 	s.preferredDeviceName =
 		ini.value("connection/preferred_device", "").toString().trimmed();
@@ -107,6 +109,7 @@ void AppSettingsStore::save(const BridgeSettings &s)
 			     ? QString("CamStream Bridge")
 			     : s.ndiSourceName.trimmed());
 	ini.setValue("ui/minimize_to_tray", s.minimizeToTray);
+	ini.setValue("ui/show_preview_thumbnails", s.showPreviewThumbnails);
 	ini.setValue("connection/auto_reconnect", s.autoReconnect);
 	ini.setValue("connection/preferred_device", s.preferredDeviceName.trimmed());
 

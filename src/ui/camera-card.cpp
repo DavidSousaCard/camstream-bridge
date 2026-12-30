@@ -6,9 +6,11 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPixmap>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -66,6 +68,21 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	root->setContentsMargins(16, 14, 16, 14);
 	root->setSpacing(10);
 
+	// Bloco superior: miniatura 16:9 a esquerda + nome/status/telemetria a direita
+	auto *headerGrid = new QHBoxLayout();
+	headerGrid->setSpacing(14);
+
+	lblThumb_ = new QLabel("Sem vídeo", this);
+	lblThumb_->setFixedSize(144, 81);
+	lblThumb_->setAlignment(Qt::AlignCenter);
+	lblThumb_->setStyleSheet(
+		"background-color: #14101D; border: 1px solid #372A52; "
+		"border-radius: 6px; color: #8E84A3; font-size: 11px;");
+	headerGrid->addWidget(lblThumb_, 0, Qt::AlignTop);
+
+	auto *infoCol = new QVBoxLayout();
+	infoCol->setSpacing(8);
+
 	// Linha 1: Nome da camera + Renomear NDI + Placeholder + Selo de Tally
 	auto *topRow = new QHBoxLayout();
 	topRow->setSpacing(8);
@@ -96,7 +113,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblTallyBadge_ = new QLabel("STANDBY", this);
 	lblTallyBadge_->setObjectName("BadgeLabel");
 	topRow->addWidget(lblTallyBadge_);
-	root->addLayout(topRow);
+	infoCol->addLayout(topRow);
 
 	// Linha 2: Info tecnica + nivel de audio com mini-medidor + mute individual
 	auto *techRow = new QHBoxLayout();
@@ -120,7 +137,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 				 !lastCameraMuted_);
 	});
 	techRow->addWidget(btnMuteCam_);
-	root->addLayout(techRow);
+	infoCol->addLayout(techRow);
 
 	// Linha 3: Bateria + Temperatura
 	auto *healthRow = new QHBoxLayout();
@@ -140,7 +157,10 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblHealthText_ = new QLabel("Aguardando telemetria do celular", this);
 	lblHealthText_->setObjectName("MutedLabel");
 	healthRow->addWidget(lblHealthText_, 1);
-	root->addLayout(healthRow);
+	infoCol->addLayout(healthRow);
+
+	headerGrid->addLayout(infoCol, 1);
+	root->addLayout(headerGrid);
 
 	// Linha 4: Nome exato da fonte NDI + botao Copiar
 	auto *ndiRow = new QHBoxLayout();
@@ -367,7 +387,8 @@ void CameraCard::promptRenameNdi()
 }
 
 void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
-				    TallyMode tallyMode)
+				    TallyMode tallyMode,
+				    bool showPreviewThumbnail)
 {
 	deviceId_ = cam.id;
 	lastEnabled_ = cam.enabled;
@@ -376,6 +397,32 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	lastPhoneStreaming_ = cam.phoneStreaming;
 	lastNdiSourceName_ = QString::fromStdString(cam.ndiSourceName);
 	lblName_->setText(QString::fromStdString(cam.name));
+
+	// Miniatura de preview ao vivo (160x90 @5 fps, 0 ms no NDI)
+	lblThumb_->setVisible(showPreviewThumbnail);
+	if (showPreviewThumbnail) {
+		if (cam.streaming && cam.thumbWidth > 0 && cam.thumbHeight > 0 &&
+		    !cam.thumbRgb.empty()) {
+			if (cam.thumbSeq != lastThumbSeq_) {
+				lastThumbSeq_ = cam.thumbSeq;
+				QImage img(cam.thumbRgb.data(), cam.thumbWidth,
+					   cam.thumbHeight, cam.thumbWidth * 3,
+					   QImage::Format_RGB888);
+				lblThumb_->setPixmap(
+					QPixmap::fromImage(img).scaled(
+						lblThumb_->size(),
+						Qt::KeepAspectRatio,
+						Qt::SmoothTransformation));
+			}
+		} else {
+			if (lastThumbSeq_ != 0) {
+				lastThumbSeq_ = 0;
+				lblThumb_->setPixmap(QPixmap());
+			}
+			lblThumb_->setText(
+				!cam.enabled ? "Desligada" : "Aguardando vídeo");
+		}
+	}
 
 	// Borda de destaque para leitura a 2 metros (Program=vermelho, Preview=verde)
 	int borderState = 0;

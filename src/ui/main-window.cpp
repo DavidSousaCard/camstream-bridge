@@ -421,6 +421,18 @@ QWidget *MainWindow::buildSettingsTab()
 		});
 	nl->addWidget(chkAutoReconnect_);
 
+	auto *chkPreviewThumb = new QCheckBox(
+		"Mostrar miniatura de preview ao vivo nos cartões (5 fps, leve)",
+		ndiCard);
+	chkPreviewThumb->setChecked(settings_.showPreviewThumbnails);
+	connect(chkPreviewThumb, &QCheckBox::toggled, this,
+		[this](bool checked) {
+			settings_.showPreviewThumbnails = checked;
+			engine_.setShowPreviewThumbnails(checked);
+			persistSettings();
+		});
+	nl->addWidget(chkPreviewThumb);
+
 #ifdef _WIN32
 	const QString startLabel =
 		"Iniciar com o Windows (minimizado na bandeja)";
@@ -841,7 +853,8 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 			settings_.cameraNdiNames.insert(qId, qNdi);
 			settingsChanged = true;
 		}
-		cameraCards_[i]->updateFromSnapshot(cam, snap.tallyMode);
+		cameraCards_[i]->updateFromSnapshot(
+			cam, snap.tallyMode, settings_.showPreviewThumbnails);
 	}
 	if (settingsChanged)
 		persistSettings();

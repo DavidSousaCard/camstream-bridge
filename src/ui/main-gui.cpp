@@ -67,6 +67,7 @@ int main(int argc, char **argv)
 	engOpt.audioGainDb = saved.audioGainDb;
 	engOpt.audioMuted = saved.audioMuted;
 	engOpt.autoReconnect = saved.autoReconnect;
+	engOpt.showPreviewThumbnails = saved.showPreviewThumbnails;
 	engOpt.logDir = logsDir.toStdString();
 	engOpt.enableNdi = !parser.isSet(optNoNdi);
 	for (auto it = saved.cameraNdiNames.cbegin();

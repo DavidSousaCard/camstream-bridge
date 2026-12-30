@@ -86,6 +86,12 @@ struct CameraSnapshot {
 	bool blackoutActive = false;
 	bool hasStatus = false;
 
+	// Miniatura leve (160x90 RGB24 @5 fps) — 0 ms no pipeline NDI.
+	int thumbWidth = 0;
+	int thumbHeight = 0;
+	std::uint64_t thumbSeq = 0;
+	std::vector<std::uint8_t> thumbRgb;
+
 	camstream::protocol::TallyState tallyState =
 		camstream::protocol::TallyState::Standby;
 	TallySource tallySource = TallySource::None;
@@ -106,6 +112,7 @@ struct EngineSnapshot {
 	float audioGainDb = 18.0f;
 	bool audioMuted = false;
 	bool autoReconnect = true;
+	bool showPreviewThumbnails = true;
 	std::string logDir;
 	std::vector<CameraSnapshot> cameras;
 	std::vector<std::string> recentLogs;
@@ -121,6 +128,7 @@ struct EngineOptions {
 	float audioGainDb = 18.0f;
 	bool audioMuted = false;
 	bool autoReconnect = true;
+	bool showPreviewThumbnails = true;
 	std::string logDir;
 	// Overrides persistidos por deviceId (Fase 3 multicamera)
 	std::map<std::string, std::string> cameraNdiNames;
@@ -201,6 +209,7 @@ public:
 	void setAudioGainDb(float db);
 	void setAudioMuted(bool muted);
 	void setAutoReconnect(bool enabled);
+	void setShowPreviewThumbnails(bool enabled);
 	void setNdiSourceName(const std::string &name);
 	void selectDeviceById(const std::string &deviceId);
 	void addManualDevice(const std::string &ip, std::uint16_t port);
@@ -263,6 +272,7 @@ private:
 	std::FILE *logFile_ = nullptr;
 
 	std::atomic<bool> autoReconnect_{true};
+	std::atomic<bool> showPreviewThumbnails_{true};
 	std::atomic<float> audioGainDb_{18.0f};
 	std::atomic<bool> audioMuted_{false};
 	std::atomic<int> tallyMode_{static_cast<int>(TallyMode::Auto)};

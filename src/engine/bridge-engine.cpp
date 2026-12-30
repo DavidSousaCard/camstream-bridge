@@ -99,6 +99,10 @@ struct CameraSession {
 	std::string ndiSourceName;
 	camstream::PhoneStatus phoneStatus;
 	std::string lastCorteMismatchSummary;
+	std::vector<std::uint8_t> thumbRgb;
+	int thumbWidth = 0;
+	int thumbHeight = 0;
+	std::uint64_t thumbSeq = 0;
 
 	// Pipeline isolado desta camera (zero contencao entre celulares).
 	camstream::ClockSync clock;
@@ -120,6 +124,7 @@ struct CameraSession {
 	std::atomic<bool> placeholderOnAir{false};
 	std::atomic<bool> audioMuted{false};
 	std::atomic<long long> lastFrameMs{0};
+	std::atomic<long long> lastThumbMs{0};
 	std::atomic<long long> lastPlaceholderSendMs{0};
 	std::atomic<long long> lastSeenMs{0};
 	std::atomic<long> videoFrames{0};
@@ -263,6 +268,7 @@ void BridgeEngine::start(const EngineOptions &options)
 	audioGainDb_.store(std::clamp(options.audioGainDb, -12.0f, 30.0f));
 	audioMuted_.store(options.audioMuted);
 	autoReconnect_.store(options.autoReconnect);
+	showPreviewThumbnails_.store(options.showPreviewThumbnails);
 	tallyMode_.store(static_cast<int>(options.tallyMode));
 
 	auto &discovery = camstream::Discovery::instance();
@@ -602,9 +608,9 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		}
 		sp->video.setConfig(cfg, static_cast<int>(codec));
 	};
-	s->linkCb.onVideoFrame = [weak](const std::vector<std::uint8_t> &frame,
-					std::uint64_t ptsUs, bool keyframe,
-					camstream::protocol::CodecId) {
+	s->linkCb.onVideoFrame = [this, weak](const std::vector<std::uint8_t> &frame,
+					      std::uint64_t ptsUs, bool keyframe,
+					      camstream::protocol::CodecId) {
 		auto sp = weak.lock();
 		if (!sp)
 			return;
@@ -612,16 +618,105 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
 		sp->video.decode(
 			frame, static_cast<std::int64_t>(ptsUs), keyframe, true,
-			[&sp](const bridge::Nv12Frame &canvas) {
+			[this, &sp](const bridge::Nv12Frame &canvas) {
 				sp->videoDisplayed++;
 				sp->stalledVideoTicks.store(0);
 				sp->hadVideoInSession.store(true);
 				sp->placeholderOnAir.store(false);
-				sp->lastFrameMs.store(nowSteadyMs());
+				const long long nowMs = nowSteadyMs();
+				sp->lastFrameMs.store(nowMs);
 #ifdef CAMSTREAM_ENABLE_NDI
 				if (sp->ndi.running())
 					sp->ndi.sendVideo(canvas, 30, 1);
 #endif
+				// Miniatura 160x90 a 5 fps gerada APOS o envio NDI (0 ms na midia).
+				if (showPreviewThumbnails_.load() &&
+				    canvas.width >= 160 &&
+				    canvas.height >= 90 &&
+				    nowMs - sp->lastThumbMs.load() >= 200) {
+					sp->lastThumbMs.store(nowMs);
+					constexpr int kTW = 160;
+					constexpr int kTH = 90;
+					std::vector<std::uint8_t> rgb(
+						static_cast<std::size_t>(kTW) *
+						kTH * 3);
+					const std::uint8_t *yPlane =
+						canvas.yPlane();
+					const std::uint8_t *uvPlane =
+						canvas.uvPlane();
+					auto clamp8 = [](int v) -> std::uint8_t {
+						return static_cast<std::uint8_t>(
+							v < 0 ? 0
+							      : (v > 255 ? 255
+									 : v));
+					};
+					for (int ty = 0; ty < kTH; ++ty) {
+						const int sy =
+							(ty * canvas.height) /
+							kTH;
+						const std::uint8_t *yRow =
+							yPlane +
+							static_cast<std::size_t>(
+								sy) *
+								canvas.width;
+						const std::uint8_t *uvRow =
+							uvPlane +
+							static_cast<std::size_t>(
+								sy / 2) *
+								canvas.width;
+						std::uint8_t *dst =
+							rgb.data() +
+							static_cast<std::size_t>(
+								ty) *
+								kTW * 3;
+						for (int tx = 0; tx < kTW;
+						     ++tx) {
+							const int sx =
+								(tx *
+								 canvas.width) /
+								kTW;
+							const int yv =
+								static_cast<int>(
+									yRow[sx]) -
+								16;
+							const int uvIdx =
+								(sx & ~1);
+							const int u =
+								static_cast<int>(
+									uvRow[uvIdx]) -
+								128;
+							const int v =
+								static_cast<int>(
+									uvRow[uvIdx +
+									      1]) -
+								128;
+							const int c =
+								yv < 0 ? 0 : yv;
+							dst[tx * 3 + 0] = clamp8(
+								(298 * c +
+								 459 * v +
+								 128) >>
+								8);
+							dst[tx * 3 + 1] = clamp8(
+								(298 * c -
+								 55 * u -
+								 136 * v +
+								 128) >>
+								8);
+							dst[tx * 3 + 2] = clamp8(
+								(298 * c +
+								 541 * u +
+								 128) >>
+								8);
+						}
+					}
+					std::lock_guard<std::mutex> ml(
+						sp->metaMutex);
+					sp->thumbRgb = std::move(rgb);
+					sp->thumbWidth = kTW;
+					sp->thumbHeight = kTH;
+					sp->thumbSeq++;
+				}
 			});
 	};
 	s->linkCb.onAudioConfig = [this, weak](const std::vector<std::uint8_t> &,
@@ -936,6 +1031,11 @@ void BridgeEngine::setAutoReconnect(bool enabled)
 	autoReconnect_.store(enabled);
 	appendLog(std::string("Reconexao automatica: ") +
 		  (enabled ? "ligada" : "desligada"));
+}
+
+void BridgeEngine::setShowPreviewThumbnails(bool enabled)
+{
+	showPreviewThumbnails_.store(enabled);
 }
 
 void BridgeEngine::setNdiSourceName(const std::string &name)
@@ -1391,6 +1491,13 @@ EngineSnapshot BridgeEngine::snapshot() const
 			c.phoneStreaming = st.streaming;
 			c.blackoutActive = st.blackout;
 			c.hasStatus = true;
+		}
+		if (showPreviewThumbnails_.load() && c.streaming) {
+			std::lock_guard<std::mutex> ml(s->metaMutex);
+			c.thumbWidth = s->thumbWidth;
+			c.thumbHeight = s->thumbHeight;
+			c.thumbSeq = s->thumbSeq;
+			c.thumbRgb = s->thumbRgb;
 		}
 
 		snap.cameras.push_back(std::move(c));

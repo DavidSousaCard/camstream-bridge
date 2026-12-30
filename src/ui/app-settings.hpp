@@ -16,6 +16,7 @@ struct BridgeSettings {
 	QString ndiSourceName = "CamStream Bridge";
 	bool minimizeToTray = true;
 	bool autoReconnect = true;
+	bool showPreviewThumbnails = true;
 	QString preferredDeviceName;
 	// Overrides por camera (chave = deviceId)
 	QMap<QString, QString> cameraNdiNames;

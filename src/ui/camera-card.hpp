@@ -30,7 +30,8 @@ class CameraCard : public QFrame {
 public:
 	explicit CameraCard(QWidget *parent = nullptr);
 
-	void updateFromSnapshot(const CameraSnapshot &cam, TallyMode tallyMode);
+	void updateFromSnapshot(const CameraSnapshot &cam, TallyMode tallyMode,
+				bool showPreviewThumbnail = true);
 	std::string deviceId() const { return deviceId_; }
 
 signals:
@@ -55,7 +56,9 @@ private:
 	bool lastBlackout_ = false;
 	bool lastPhoneStreaming_ = false;
 	int lastCardBorderState_ = -1;
+	std::uint64_t lastThumbSeq_ = 0;
 
+	QLabel *lblThumb_ = nullptr;
 	QLabel *lblName_ = nullptr;
 	QPushButton *btnRename_ = nullptr;
 	QLabel *lblPlaceholderBadge_ = nullptr;
