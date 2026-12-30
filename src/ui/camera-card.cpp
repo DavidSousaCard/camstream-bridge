@@ -1,4 +1,4 @@
-/* CamStream Bridge — implementacao do cartao multicamera. */
+/* CamStream Bridge — implementacao do cartao Liquid Glass Broadcast. */
 #include "camera-card.hpp"
 
 #include "theme.hpp"
@@ -9,8 +9,8 @@
 #include <QImage>
 #include <QInputDialog>
 #include <QLineEdit>
-#include <QPainter>
 #include <QPixmap>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -18,151 +18,111 @@
 
 namespace bridge::ui {
 
-MiniAudioMeter::MiniAudioMeter(QWidget *parent) : QWidget(parent)
-{
-	setFixedSize(96, 12);
-}
-
-void MiniAudioMeter::setLevelDb(float db, bool muted)
-{
-	if (std::fabs(db - levelDb_) < 0.3f && muted == muted_)
-		return;
-	levelDb_ = std::clamp(db, -60.0f, 0.0f);
-	muted_ = muted;
-	update();
-}
-
-void MiniAudioMeter::paintEvent(QPaintEvent *)
-{
-	QPainter p(this);
-	p.setRenderHint(QPainter::Antialiasing, true);
-
-	p.setPen(QPen(QColor(color::kBorder), 1));
-	p.setBrush(QColor(color::kBgMain));
-	p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 4, 4);
-
-	if (muted_ || levelDb_ <= -59.5f)
-		return;
-
-	const float norm = std::clamp((levelDb_ + 60.0f) / 60.0f, 0.0f, 1.0f);
-	const int fillW = static_cast<int>((width() - 4) * norm);
-	if (fillW <= 0)
-		return;
-
-	QColor barColor(color::kPreviewText);
-	if (levelDb_ >= -2.0f)
-		barColor = QColor(color::kProgram);
-	else if (levelDb_ >= -10.0f)
-		barColor = QColor(color::kAccent);
-
-	p.setPen(Qt::NoPen);
-	p.setBrush(barColor);
-	p.drawRoundedRect(2, 2, fillW, height() - 4, 3, 3);
-}
-
 CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 {
-	setObjectName("CameraCard");
+	setProperty("class", "glassCard");
+	setProperty("tally", "standby");
 
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(16, 14, 16, 14);
 	root->setSpacing(10);
 
-	// Bloco superior: miniatura 16:9 a esquerda + nome/status/telemetria a direita
+	// Bloco superior: miniatura 16:9 a esquerda + cabecalho/telemetria a direita
 	auto *headerGrid = new QHBoxLayout();
 	headerGrid->setSpacing(14);
 
-	lblThumb_ = new QLabel("Sem vídeo", this);
-	lblThumb_->setFixedSize(144, 81);
+	lblThumb_ = new QLabel("Aguardando vídeo", this);
+	lblThumb_->setFixedSize(168, 94);
 	lblThumb_->setAlignment(Qt::AlignCenter);
 	lblThumb_->setStyleSheet(
-		"background-color: #14101D; border: 1px solid #372A52; "
-		"border-radius: 6px; color: #8E84A3; font-size: 11px;");
+		"background-color: #07090D; border: 1px solid rgba(255,255,255,0.10); "
+		"border-radius: 8px; color: #6B7280; font-size: 11px;");
 	headerGrid->addWidget(lblThumb_, 0, Qt::AlignTop);
 
 	auto *infoCol = new QVBoxLayout();
 	infoCol->setSpacing(8);
 
-	// Linha 1: Nome da camera + Renomear NDI + Placeholder + Selo de Tally
+	// Linha 1: Selo Tally + Nome + Renomear + Placeholder
 	auto *topRow = new QHBoxLayout();
 	topRow->setSpacing(8);
+
+	lblTallyBadge_ = new QLabel("AGUARDANDO", this);
+	lblTallyBadge_->setProperty("class", "statusBadge");
+	lblTallyBadge_->setProperty("type", "standby");
+	topRow->addWidget(lblTallyBadge_);
+
 	lblName_ = new QLabel("Câmera", this);
 	lblName_->setStyleSheet(
-		"font-size: 16px; font-weight: 800; color: #F2EEF8;");
+		"font-size: 16px; font-weight: 800; color: #FFFFFF;");
 	topRow->addWidget(lblName_);
 
 	btnRename_ = new QPushButton("Renomear", this);
+	btnRename_->setProperty("class", "btnSecondary");
 	btnRename_->setCursor(Qt::PointingHandCursor);
+	btnRename_->setStyleSheet("padding: 3px 10px; font-size: 11px;");
 	btnRename_->setToolTip("Alterar o nome da fonte NDI desta câmera");
-	btnRename_->setStyleSheet(
-		"padding: 3px 8px; font-size: 11px; color: #B8AEC9;");
 	connect(btnRename_, &QPushButton::clicked, this,
 		&CameraCard::promptRenameNdi);
 	topRow->addWidget(btnRename_);
 	topRow->addStretch(1);
 
 	lblPlaceholderBadge_ = new QLabel("PLACEHOLDER NO AR", this);
-	lblPlaceholderBadge_->setObjectName("BadgeLabel");
-	lblPlaceholderBadge_->setStyleSheet(
-		"background-color: #3B2810; color: #F5A623; "
-		"border: 1px solid #F5A623; border-radius: 8px; "
-		"padding: 3px 9px; font-size: 11px; font-weight: 800;");
+	lblPlaceholderBadge_->setProperty("class", "statusBadge");
+	lblPlaceholderBadge_->setProperty("type", "standby");
 	lblPlaceholderBadge_->setVisible(false);
 	topRow->addWidget(lblPlaceholderBadge_);
-
-	lblTallyBadge_ = new QLabel("STANDBY", this);
-	lblTallyBadge_->setObjectName("BadgeLabel");
-	topRow->addWidget(lblTallyBadge_);
 	infoCol->addLayout(topRow);
 
-	// Linha 2: Info tecnica + nivel de audio com mini-medidor + mute individual
-	auto *techRow = new QHBoxLayout();
-	techRow->setSpacing(8);
-	lblTechLine_ = new QLabel("Aguardando dados...", this);
-	lblTechLine_->setObjectName("MutedLabel");
-	techRow->addWidget(lblTechLine_, 1);
+	// Linha 2: Tags de telemetria (Resolucao/FPS, Receptores, Bateria/Temp, Latencia)
+	auto *tagsRow = new QHBoxLayout();
+	tagsRow->setSpacing(6);
+
+	lblResFpsTag_ = new QLabel("sem vídeo", this);
+	lblResFpsTag_->setProperty("class", "telemetryTag");
+	tagsRow->addWidget(lblResFpsTag_);
+
+	lblHealthTag_ = new QLabel("Telemetria: —", this);
+	lblHealthTag_->setProperty("class", "telemetryTag");
+	tagsRow->addWidget(lblHealthTag_);
+
+	lblLatencyTag_ = new QLabel("—", this);
+	lblLatencyTag_->setProperty("class", "telemetryTag");
+	lblLatencyTag_->setVisible(false);
+	tagsRow->addWidget(lblLatencyTag_);
+
+	lblReceiversTag_ = new QLabel("nenhum programa recebendo ainda", this);
+	lblReceiversTag_->setProperty("class", "telemetryTag");
+	tagsRow->addWidget(lblReceiversTag_);
+	tagsRow->addStretch(1);
+	infoCol->addLayout(tagsRow);
+
+	// Linha 3: VU Meter segmentado estereo + dB + Mudo individual
+	auto *audioRow = new QHBoxLayout();
+	audioRow->setSpacing(8);
 
 	lblAudioDb_ = new QLabel("Áudio: — dB", this);
 	lblAudioDb_->setObjectName("MutedLabel");
-	techRow->addWidget(lblAudioDb_);
+	audioRow->addWidget(lblAudioDb_);
 
-	audioMeter_ = new MiniAudioMeter(this);
-	techRow->addWidget(audioMeter_);
+	audioMeter_ = new SegmentedVuMeter(this);
+	audioMeter_->setFixedHeight(16);
+	audioRow->addWidget(audioMeter_, 1);
 
 	btnMuteCam_ = new QPushButton("Mudo", this);
+	btnMuteCam_->setProperty("class", "btnSecondary");
 	btnMuteCam_->setCursor(Qt::PointingHandCursor);
 	btnMuteCam_->setToolTip("Silenciar o áudio apenas desta câmera");
 	connect(btnMuteCam_, &QPushButton::clicked, this, [this] {
 		emit muteToggled(QString::fromStdString(deviceId_),
 				 !lastCameraMuted_);
 	});
-	techRow->addWidget(btnMuteCam_);
-	infoCol->addLayout(techRow);
-
-	// Linha 3: Bateria + Temperatura
-	auto *healthRow = new QHBoxLayout();
-	healthRow->setSpacing(10);
-	auto *lblBatTitle = new QLabel("Bateria:", this);
-	lblBatTitle->setObjectName("MutedLabel");
-	healthRow->addWidget(lblBatTitle);
-
-	barBattery_ = new QProgressBar(this);
-	barBattery_->setRange(0, 100);
-	barBattery_->setValue(0);
-	barBattery_->setFixedHeight(16);
-	barBattery_->setFixedWidth(130);
-	barBattery_->setFormat("—");
-	healthRow->addWidget(barBattery_);
-
-	lblHealthText_ = new QLabel("Aguardando telemetria do celular", this);
-	lblHealthText_->setObjectName("MutedLabel");
-	healthRow->addWidget(lblHealthText_, 1);
-	infoCol->addLayout(healthRow);
+	audioRow->addWidget(btnMuteCam_);
+	infoCol->addLayout(audioRow);
 
 	headerGrid->addLayout(infoCol, 1);
 	root->addLayout(headerGrid);
 
-	// Linha 4: Nome exato da fonte NDI + botao Copiar
+	// Linha 4: Fonte NDI + Copiar
 	auto *ndiRow = new QHBoxLayout();
 	ndiRow->setSpacing(8);
 	auto *lblNdiTag = new QLabel("Fonte NDI:", this);
@@ -172,20 +132,21 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblNdiName_ = new QLabel("—", this);
 	lblNdiName_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	lblNdiName_->setStyleSheet(
-		"background-color: #14101D; border: 1px solid #372A52; "
+		"background-color: #090B10; border: 1px solid rgba(255,255,255,0.09); "
 		"border-radius: 6px; padding: 4px 10px; "
-		"font-family: Consolas, monospace; font-size: 12px; "
-		"color: #F2EEF8;");
+		"font-family: \"JetBrains Mono\", Consolas, monospace; font-size: 12px; "
+		"color: #E5E7EB;");
 	ndiRow->addWidget(lblNdiName_, 1);
 
 	btnCopyNdi_ = new QPushButton("Copiar", this);
+	btnCopyNdi_->setProperty("class", "btnSecondary");
 	btnCopyNdi_->setCursor(Qt::PointingHandCursor);
 	connect(btnCopyNdi_, &QPushButton::clicked, this,
 		&CameraCard::copyNdiName);
 	ndiRow->addWidget(btnCopyNdi_);
 	root->addLayout(ndiRow);
 
-	// Linha 5: Botoes de Tally manual + status do switcher + Ligar/Desligar camera
+	// Linha 5: Botoes de Tally + status + Controle Remoto + Desligar/Ligar
 	auto *tallyRow = new QHBoxLayout();
 	tallyRow->setSpacing(8);
 
@@ -221,10 +182,10 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 
 	lblTallyHint_ = new QLabel(this);
 	lblTallyHint_->setObjectName("MutedLabel");
-	lblTallyHint_->setStyleSheet("color: #B8AEC9; font-size: 12px;");
 	tallyRow->addWidget(lblTallyHint_, 1);
 
 	btnToggleRemote_ = new QPushButton("Controle ▾", this);
+	btnToggleRemote_->setProperty("class", "btnSecondary");
 	btnToggleRemote_->setCheckable(true);
 	btnToggleRemote_->setCursor(Qt::PointingHandCursor);
 	btnToggleRemote_->setToolTip(
@@ -239,6 +200,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	tallyRow->addWidget(btnToggleRemote_);
 
 	btnTogglePower_ = new QPushButton("Desligar", this);
+	btnTogglePower_->setProperty("class", "btnSecondary");
 	btnTogglePower_->setCursor(Qt::PointingHandCursor);
 	btnTogglePower_->setToolTip(
 		"Desconectar ou reconectar apenas esta câmera");
@@ -252,8 +214,8 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	// Linha 6 (retratil): Painel de Controle Remoto (MSG_CONFIG 0x32)
 	remotePanel_ = new QFrame(this);
 	remotePanel_->setStyleSheet(
-		"QFrame { background-color: #14101D; border: 1px solid #372A52; "
-		"border-radius: 8px; }");
+		"QFrame { background-color: #090B10; "
+		"border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; }");
 	auto *rl = new QVBoxLayout(remotePanel_);
 	rl->setContentsMargins(12, 10, 12, 10);
 	rl->setSpacing(8);
@@ -262,7 +224,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 		"Ative \"Controle remoto\" no CamStream Pro do celular para liberar.",
 		remotePanel_);
 	lblRemoteStatus_->setStyleSheet(
-		"color: #F5A623; font-size: 12px; border: none;");
+		"color: #F59E0B; font-size: 12px; border: none;");
 	lblRemoteStatus_->setWordWrap(true);
 	rl->addWidget(lblRemoteStatus_);
 
@@ -277,7 +239,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	auto *lensRow = new QHBoxLayout();
 	lensRow->setSpacing(6);
 	auto *lblLens = new QLabel("Lente:", remotePanel_);
-	lblLens->setStyleSheet("color: #B8AEC9; font-size: 12px; border: none;");
+	lblLens->setStyleSheet("color: #9CA3AF; font-size: 12px; border: none;");
 	lblLens->setFixedWidth(54);
 	lensRow->addWidget(lblLens);
 
@@ -310,7 +272,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	auto *imgRow = new QHBoxLayout();
 	imgRow->setSpacing(6);
 	auto *lblImg = new QLabel("Imagem:", remotePanel_);
-	lblImg->setStyleSheet("color: #B8AEC9; font-size: 12px; border: none;");
+	lblImg->setStyleSheet("color: #9CA3AF; font-size: 12px; border: none;");
 	lblImg->setFixedWidth(54);
 	imgRow->addWidget(lblImg);
 
@@ -353,6 +315,18 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 
 	remotePanel_->setVisible(false);
 	root->addWidget(remotePanel_);
+}
+
+void CameraCard::setDynamicProperty(QWidget *w, const char *prop,
+				    const QString &val)
+{
+	if (!w)
+		return;
+	w->setProperty(prop, val);
+	if (w->style()) {
+		w->style()->unpolish(w);
+		w->style()->polish(w);
+	}
 }
 
 void CameraCard::copyNdiName()
@@ -419,107 +393,112 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 				lastThumbSeq_ = 0;
 				lblThumb_->setPixmap(QPixmap());
 			}
-			lblThumb_->setText(
-				!cam.enabled ? "Desligada" : "Aguardando vídeo");
+			lblThumb_->setText(!cam.enabled ? "Desligada"
+							: "Aguardando vídeo");
 		}
 	}
 
-	// Borda de destaque para leitura a 2 metros (Program=vermelho, Preview=verde)
-	int borderState = 0;
-	if (cam.enabled) {
-		if (cam.tallyState == camstream::protocol::TallyState::Program)
-			borderState = 2;
-		else if (cam.tallyState ==
-			 camstream::protocol::TallyState::Preview)
-			borderState = 1;
-	}
-	if (borderState != lastCardBorderState_) {
-		lastCardBorderState_ = borderState;
-		if (borderState == 2) {
-			setStyleSheet(
-				"QFrame#CameraCard { background-color: #1E1730; "
-				"border: 2px solid #C81E2B; border-radius: 10px; }");
-		} else if (borderState == 1) {
-			setStyleSheet(
-				"QFrame#CameraCard { background-color: #1E1730; "
-				"border: 2px solid #1E7A3C; border-radius: 10px; }");
-		} else {
-			setStyleSheet("");
-		}
-	}
-
-	// Selo de Tally
+	// Borda dinamica Tally no cartao + badge
+	QString tallyProp = "standby";
+	QString badgeType = "standby";
+	QString badgeText = "AGUARDANDO";
 	if (!cam.enabled) {
-		lblTallyBadge_->setText("DESLIGADA");
-		lblTallyBadge_->setStyleSheet(
-			"background-color: #2C2440; color: #8E84A3; "
-			"border-radius: 8px; padding: 4px 10px; "
-			"font-size: 11px; font-weight: 800;");
+		badgeType = "off";
+		badgeText = "DESLIGADA";
+	} else if (cam.tallyState == camstream::protocol::TallyState::Program) {
+		tallyProp = "program";
+		badgeType = "program";
+		badgeText = "● PROGRAM";
+	} else if (cam.tallyState == camstream::protocol::TallyState::Preview) {
+		tallyProp = "preview";
+		badgeType = "preview";
+		badgeText = "● PREVIEW";
 	} else {
-		switch (cam.tallyState) {
-		case camstream::protocol::TallyState::Program:
-			lblTallyBadge_->setText("PROGRAM");
-			lblTallyBadge_->setStyleSheet(
-				"background-color: #C81E2B; color: #FFFFFF; "
-				"border-radius: 8px; padding: 4px 10px; "
-				"font-size: 11px; font-weight: 800;");
-			break;
-		case camstream::protocol::TallyState::Preview:
-			lblTallyBadge_->setText("PREVIEW");
-			lblTallyBadge_->setStyleSheet(
-				"background-color: #1E7A3C; color: #5EE07D; "
-				"border-radius: 8px; padding: 4px 10px; "
-				"font-size: 11px; font-weight: 800;");
-			break;
-		default:
-			lblTallyBadge_->setText(cam.streaming ? "STANDBY"
-							      : "AGUARDANDO");
-			lblTallyBadge_->setStyleSheet(
-				"background-color: #2C2440; color: #B8AEC9; "
-				"border-radius: 8px; padding: 4px 10px; "
-				"font-size: 11px; font-weight: 800;");
-			break;
-		}
+		badgeText = cam.streaming ? "STANDBY" : "AGUARDANDO";
 	}
 
-	// Indicador de placeholder animado no ar
+	if (tallyProp != lastTallyProp_) {
+		lastTallyProp_ = tallyProp;
+		setDynamicProperty(this, "tally", tallyProp);
+	}
+	if (badgeType != lastBadgeType_) {
+		lastBadgeType_ = badgeType;
+		setDynamicProperty(lblTallyBadge_, "type", badgeType);
+	}
+	lblTallyBadge_->setText(badgeText);
 	lblPlaceholderBadge_->setVisible(cam.enabled && cam.placeholderOnAir);
 
-	// Linha tecnica: linguagem simples para leigos (esconde latencia quando sem video)
+	// Tags de telemetria (sem jargao tecnico para leigos)
 	const QString resStr =
 		(cam.width > 0 && cam.height > 0)
 			? QString("%1×%2").arg(cam.width).arg(cam.height)
 			: QString("1920×1080");
-	QString tech;
 	if (!cam.enabled) {
-		tech = QString("IP %1  •  desligada")
-			       .arg(QString::fromStdString(cam.ip));
+		lblResFpsTag_->setText(QString("IP %1 • desligada")
+					       .arg(QString::fromStdString(cam.ip)));
+		lblLatencyTag_->setVisible(false);
 	} else if (cam.streaming) {
-		tech = QString("IP %1  •  %2  •  %3 fps  •  latência ~%4 ms")
-			       .arg(QString::fromStdString(cam.ip), resStr)
-			       .arg(cam.fps)
-			       .arg(cam.estimatedLatencyMs > 0
-					    ? cam.estimatedLatencyMs
-					    : 225);
+		QString resFps = QString("%1 • %2 fps").arg(resStr).arg(cam.fps);
 		if (!cam.lens.empty())
-			tech += QString("  •  lente %1")
-					.arg(QString::fromStdString(cam.lens));
+			resFps += QString(" • %1")
+					  .arg(QString::fromStdString(cam.lens));
+		lblResFpsTag_->setText(resFps);
+		lblLatencyTag_->setText(
+			QString("Latência ~%1 ms")
+				.arg(cam.estimatedLatencyMs > 0
+					     ? cam.estimatedLatencyMs
+					     : 225));
+		lblLatencyTag_->setVisible(true);
 	} else {
-		tech = QString("IP %1  •  sem vídeo")
-			       .arg(QString::fromStdString(cam.ip));
+		lblResFpsTag_->setText(QString("IP %1 • sem vídeo")
+					       .arg(QString::fromStdString(cam.ip)));
+		lblLatencyTag_->setVisible(false);
 	}
-	if (cam.enabled) {
-		if (cam.ndiConnections == 1)
-			tech += "  •  1 programa recebendo";
-		else if (cam.ndiConnections > 1)
-			tech += QString("  •  %1 programas recebendo")
-					.arg(cam.ndiConnections);
-		else
-			tech += "  •  nenhum programa recebendo ainda";
-	}
-	lblTechLine_->setText(tech);
 
-	// Audio dB + mini-medidor + botao Mute individual (ocultos quando sem video)
+	if (!cam.enabled) {
+		lblReceiversTag_->setText("porta Link livre");
+	} else if (cam.ndiConnections == 1) {
+		lblReceiversTag_->setText("1 programa recebendo");
+	} else if (cam.ndiConnections > 1) {
+		lblReceiversTag_->setText(
+			QString("%1 programas recebendo").arg(cam.ndiConnections));
+	} else {
+		lblReceiversTag_->setText("nenhum programa recebendo ainda");
+	}
+
+	// Bateria e temperatura com alertas visuais ambar / vermelho
+	QString healthAlert;
+	if (cam.hasStatus && cam.batteryPct >= 0) {
+		const int pct = std::clamp(cam.batteryPct, 0, 100);
+		const double tempC = cam.batteryTempTenthsC > -9000
+					     ? cam.batteryTempTenthsC / 10.0
+					     : -1.0;
+		const bool redAlert =
+			(pct < 12 && !cam.charging) || (tempC >= 45.0);
+		const bool amberAlert =
+			!redAlert &&
+			((pct < 25 && !cam.charging) || (tempC >= 42.0));
+		if (redAlert)
+			healthAlert = "red";
+		else if (amberAlert)
+			healthAlert = "amber";
+
+		QString hText = QString("Bat %1%%2")
+					.arg(pct)
+					.arg(cam.charging ? " ⚡" : "");
+		if (tempC > 0.0)
+			hText += QString(" • %1 °C").arg(tempC, 0, 'f', 1);
+		lblHealthTag_->setText(hText);
+	} else {
+		lblHealthTag_->setText(cam.enabled ? "Telemetria: aguardando"
+						   : "Telemetria: —");
+	}
+	if (healthAlert != lastHealthAlert_) {
+		lastHealthAlert_ = healthAlert;
+		setDynamicProperty(lblHealthTag_, "alert", healthAlert);
+	}
+
+	// Audio VU + Mudo (ocultos quando sem video)
 	const bool showAudio = cam.enabled && cam.streaming;
 	lblAudioDb_->setVisible(showAudio);
 	audioMeter_->setVisible(showAudio);
@@ -528,7 +507,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	btnMuteCam_->setText(cam.cameraMuted ? "Mutado" : "Mudo");
 	btnMuteCam_->setStyleSheet(
 		cam.cameraMuted
-			? "background-color: #C81E2B; color: #FFFFFF; padding: 4px 10px;"
+			? "background-color: #FF3B30; color: #FFFFFF; border: none; padding: 4px 10px;"
 			: "padding: 4px 10px;");
 	if (!showAudio) {
 		audioMeter_->setLevelDb(-60.0f, true);
@@ -542,72 +521,16 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		audioMeter_->setLevelDb(cam.audioDb, false);
 	}
 
-	// Bateria e temperatura (alertas: ambar <25% ou >=42C; vermelho <12% ou >=45C)
-	if (cam.hasStatus && cam.batteryPct >= 0) {
-		const int pct = std::clamp(cam.batteryPct, 0, 100);
-		const double tempC = cam.batteryTempTenthsC > -9000
-					     ? cam.batteryTempTenthsC / 10.0
-					     : -1.0;
-		const bool redAlert =
-			(pct < 12 && !cam.charging) || (tempC >= 45.0);
-		const bool amberAlert =
-			!redAlert &&
-			((pct < 25 && !cam.charging) || (tempC >= 42.0));
-
-		barBattery_->setValue(pct);
-		barBattery_->setFormat(cam.charging
-					       ? QString("%1% ⚡").arg(pct)
-					       : QString("%1%").arg(pct));
-
-		const char *chunkColor = redAlert     ? "#C81E2B"
-					 : amberAlert ? "#F5A623"
-						      : "#1E7A3C";
-		barBattery_->setStyleSheet(
-			QString("QProgressBar { background-color: #14101D; "
-				"border: 1px solid %1; border-radius: 5px; "
-				"text-align: center; font-size: 11px; "
-				"font-weight: 700; color: #F2EEF8; }"
-				"QProgressBar::chunk { border-radius: 4px; "
-				"background-color: %1; }")
-				.arg(chunkColor));
-
-		QString health;
-		if (tempC > 0.0) {
-			health = QString("Temp: %1 °C").arg(tempC, 0, 'f', 1);
-		} else {
-			health = "Temp: —";
-		}
-		if (redAlert)
-			health += "  •  ALERTA CRÍTICO";
-		else if (amberAlert)
-			health += "  •  Atenção";
-		lblHealthText_->setText(health);
-		lblHealthText_->setStyleSheet(
-			redAlert     ? "color: #FF6B77; font-weight: 700;"
-			: amberAlert ? "color: #F5A623; font-weight: 700;"
-				     : "color: #B8AEC9;");
-	} else {
-		barBattery_->setValue(0);
-		barBattery_->setFormat("—");
-		barBattery_->setStyleSheet("");
-		lblHealthText_->setText(
-			cam.enabled
-				? "Aguardando telemetria (bateria/temperatura)"
-				: "Câmera desligada (porta Link livre para OBS)");
-		lblHealthText_->setStyleSheet("color: #B8AEC9;");
-	}
-
 	// Fonte NDI
 	lastFullNdiName_ = QString::fromStdString(cam.fullNdiName);
 	lblNdiName_->setText(lastFullNdiName_);
 
-	// Botao Ligar / Desligar individual
+	// Botao Ligar / Desligar
 	btnTogglePower_->setText(cam.enabled ? "Desligar" : "Ligar");
-	btnTogglePower_->setObjectName(cam.enabled ? "" : "AccentButton");
 	btnTogglePower_->setStyleSheet(
 		cam.enabled
 			? ""
-			: "background-color: #F5A623; color: #14101D; border: none;");
+			: "background-color: #F59E0B; color: #090B0F; border: none; font-weight: 700;");
 
 	// Botoes de Tally manual vs switcher no comando
 	btnProgram_->setVisible(cam.enabled);
@@ -633,15 +556,13 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 				   camstream::protocol::TallyState::Standby;
 
 		btnProgram_->setStyleSheet(
-			isPgm ? "background-color: #C81E2B; color: #FFFFFF; "
-				"border: 1px solid #FF5C67;"
+			isPgm ? "background-color: #FF3B30; color: #FFFFFF; border: none;"
 			      : "");
 		btnPreview_->setStyleSheet(
-			isPrv ? "background-color: #1E7A3C; color: #5EE07D; "
-				"border: 1px solid #5EE07D;"
+			isPrv ? "background-color: #22C55E; color: #090B0F; border: none; font-weight: 700;"
 			      : "");
 		btnStandby_->setStyleSheet(
-			isStd ? "border: 1px solid #F5A623;" : "");
+			isStd ? "border: 1px solid #F59E0B; color: #F59E0B;" : "");
 
 		if (tallyMode == TallyMode::Off) {
 			lblTallyHint_->setText("Tally desligado nas Configurações.");
@@ -662,7 +583,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 			"Desligada — clique em Ligar para retomar NDI.");
 	}
 
-	// Estado do painel retratil de controle remoto
+	// Painel retratil de controle remoto
 	btnToggleRemote_->setEnabled(cam.enabled);
 	if (!cam.enabled && btnToggleRemote_->isChecked())
 		btnToggleRemote_->setChecked(false);
@@ -686,7 +607,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 
 	const QString lensLower = QString::fromStdString(cam.lens).toLower();
 	const char *activeLensCss =
-		"background-color: #F5A623; color: #14101D; border: none;";
+		"background-color: #F59E0B; color: #090B0F; border: none; font-weight: 700;";
 	btnLens06_->setStyleSheet(lensLower.contains("0.6") ? activeLensCss
 							    : "");
 	btnLens1_->setStyleSheet(lensLower == "1x" ? activeLensCss : "");
@@ -700,15 +621,15 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 						 : "Blackout OLED");
 	btnBlackout_->setStyleSheet(
 		cam.blackoutActive
-			? "background-color: #3B2810; color: #F5A623; border: 1px solid #F5A623;"
+			? "background-color: rgba(245,158,11,0.18); color: #F59E0B; border: 1px solid #F59E0B;"
 			: "");
 
 	btnStreamToggle_->setText(cam.phoneStreaming ? "Parar Stream"
 						     : "Iniciar Stream");
 	btnStreamToggle_->setStyleSheet(
 		cam.phoneStreaming
-			? "background-color: #C81E2B; color: #FFFFFF; border: 1px solid #FF5C67;"
-			: "background-color: #1E7A3C; color: #5EE07D; border: 1px solid #5EE07D;");
+			? "background-color: #FF3B30; color: #FFFFFF; border: none;"
+			: "background-color: #22C55E; color: #090B0F; border: none; font-weight: 700;");
 }
 
 } // namespace bridge::ui

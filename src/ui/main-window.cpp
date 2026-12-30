@@ -1,25 +1,115 @@
-/* CamStream Bridge — implementacao da janela principal Qt6 + bandeja. */
+/* CamStream Bridge — implementacao da janela principal Qt6 + bandeja (v2.0.0 Liquid Glass). */
 #include "main-window.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QDesktopServices>
-#include <QDialog>
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QSignalBlocker>
+#include <QStyle>
 #include <QTextCursor>
-#include <QTextStream>
 #include <QUrl>
 #include <cmath>
 
 namespace bridge::ui {
+
+namespace {
+
+void repolish(QWidget *w)
+{
+	if (!w)
+		return;
+	w->style()->unpolish(w);
+	w->style()->polish(w);
+}
+
+QFrame *makeDivider(QWidget *parent)
+{
+	auto *line = new QFrame(parent);
+	line->setFixedHeight(1);
+	line->setStyleSheet("background-color: rgba(255, 255, 255, 0.08);");
+	return line;
+}
+
+QWidget *makeToggleRow(const QString &title, const QString &desc,
+		       ToggleSwitch *&outSwitch, bool initialChecked,
+		       QWidget *parent)
+{
+	auto *row = new QWidget(parent);
+	auto *hl = new QHBoxLayout(row);
+	hl->setContentsMargins(0, 6, 0, 6);
+	hl->setSpacing(14);
+
+	auto *textCol = new QVBoxLayout();
+	textCol->setSpacing(2);
+	auto *lblTitle = new QLabel(title, row);
+	lblTitle->setStyleSheet(
+		"font-size: 13.5px; font-weight: 700; color: #F5F7FA;");
+	auto *lblDesc = new QLabel(desc, row);
+	lblDesc->setWordWrap(true);
+	lblDesc->setStyleSheet("font-size: 12px; color: #9BA3B4;");
+	textCol->addWidget(lblTitle);
+	textCol->addWidget(lblDesc);
+	hl->addLayout(textCol, 1);
+
+	outSwitch = new ToggleSwitch(row);
+	outSwitch->setChecked(initialChecked);
+	hl->addWidget(outSwitch, 0, Qt::AlignVCenter);
+	return row;
+}
+
+QString tallyModeShortLabel(TallyMode mode)
+{
+	switch (mode) {
+	case TallyMode::Auto:
+		return "Tally: Automático";
+	case TallyMode::Manual:
+		return "Tally: Manual";
+	case TallyMode::Off:
+		return "Tally: Desligado";
+	}
+	return "Tally: Automático";
+}
+
+bool matchesLogCategory(const QString &line, int filterIdx)
+{
+	if (filterIdx == 0)
+		return true;
+	const QString low = line.toLower();
+	if (filterIdx == 1) {
+		return low.contains("conect") || low.contains("descoberta") ||
+		       low.contains("welcome") || low.contains("ndi") ||
+		       low.contains("link:");
+	}
+	if (filterIdx == 2) {
+		return low.contains("tally") || low.contains("corte") ||
+		       low.contains("vmix") || low.contains("pgm") ||
+		       low.contains("prv");
+	}
+	if (filterIdx == 3) {
+		return low.contains("config") || low.contains("remoto") ||
+		       low.contains("lente") || low.contains("blackout");
+	}
+	if (filterIdx == 4) {
+		return low.contains("erro") || low.contains("falha") ||
+		       low.contains("aviso") || low.contains("atraso") ||
+		       low.contains("sem sinal") || low.contains("ausente") ||
+		       low.contains("warn");
+	}
+	return true;
+}
+
+} // namespace
 
 MainWindow::MainWindow(BridgeEngine &engine,
 		       const BridgeSettings &initialSettings,
@@ -28,8 +118,8 @@ MainWindow::MainWindow(BridgeEngine &engine,
 	  logsDir_(logsDir)
 {
 	setWindowTitle("CamStream Bridge");
-	setMinimumSize(720, 520);
-	resize(860, 620);
+	setMinimumSize(960, 620);
+	resize(1160, 740);
 	setWindowIcon(makeWindowIcon());
 
 	auto *central = new QWidget(this);
@@ -37,23 +127,39 @@ MainWindow::MainWindow(BridgeEngine &engine,
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
 
-	buildHeader(root);
+	// Faixa espectral superior (3 px)
+	auto *spectral = new QFrame(central);
+	spectral->setObjectName("spectralStrip");
+	spectral->setFixedHeight(3);
+	root->addWidget(spectral);
 
-	tabs_ = new QTabWidget(central);
-	tabs_->setDocumentMode(true);
-	tabs_->addTab(buildCamerasTab(), "Câmeras");
-	tabs_->addTab(buildSettingsTab(), "Configurações");
-	tabs_->addTab(buildGuideTab(), "Guia rápido");
+	// Corpo principal: Sidebar esquerda + Area de conteudo direita
+	auto *body = new QHBoxLayout();
+	body->setContentsMargins(0, 0, 0, 0);
+	body->setSpacing(0);
 
-	auto *tabWrapper = new QWidget(central);
-	auto *tabWrapperLayout = new QVBoxLayout(tabWrapper);
-	tabWrapperLayout->setContentsMargins(16, 12, 16, 12);
-	tabWrapperLayout->addWidget(tabs_);
-	root->addWidget(tabWrapper, 1);
+	body->addWidget(buildSidebar(central));
 
-	buildFooter(root);
+	auto *contentWrap = new QWidget(central);
+	auto *contentCol = new QVBoxLayout(contentWrap);
+	contentCol->setContentsMargins(0, 0, 0, 0);
+	contentCol->setSpacing(0);
+
+	contentCol->addWidget(buildHeader(contentWrap));
+
+	stack_ = new QStackedWidget(contentWrap);
+	stack_->addWidget(buildCamerasPage());
+	stack_->addWidget(buildAudioNdiPage());
+	stack_->addWidget(buildSettingsPage());
+	stack_->addWidget(buildLogsPage());
+	stack_->addWidget(buildGuidePage());
+	contentCol->addWidget(stack_, 1);
+
+	body->addWidget(contentWrap, 1);
+	root->addLayout(body, 1);
 	setCentralWidget(central);
 
+	switchPage(0);
 	setupSystemTray();
 
 	refreshTimer_ = new QTimer(this);
@@ -99,57 +205,179 @@ void MainWindow::quitApplication()
 	QApplication::quit();
 }
 
-void MainWindow::buildHeader(QVBoxLayout *root)
+QWidget *MainWindow::buildSidebar(QWidget *parent)
 {
-	auto *header = new QFrame(this);
-	header->setObjectName("HeaderBar");
-	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(18, 12, 18, 12);
-	hl->setSpacing(12);
+	auto *sidebar = new QFrame(parent);
+	sidebar->setObjectName("sidebar");
+	sidebar->setFixedWidth(234);
 
-	auto *lblBrandIcon = new QLabel(header);
-	lblBrandIcon->setPixmap(makeBaseAppPixmap(36));
-	lblBrandIcon->setFixedSize(36, 36);
-	hl->addWidget(lblBrandIcon);
+	auto *sl = new QVBoxLayout(sidebar);
+	sl->setContentsMargins(16, 18, 16, 16);
+	sl->setSpacing(10);
 
-	auto *brandCol = new QVBoxLayout();
-	brandCol->setSpacing(2);
+	// Logo + nome
+	auto *brandRow = new QHBoxLayout();
+	brandRow->setSpacing(11);
+	auto *lblIcon = new QLabel(sidebar);
+	lblIcon->setPixmap(makeBaseAppPixmap(42));
+	lblIcon->setFixedSize(42, 42);
+	brandRow->addWidget(lblIcon);
 
-	auto *lblLogo = new QLabel(
-		"<span style='color:#F2EEF8; font-size:18px; font-weight:800; "
-		"letter-spacing:0.6px;'>CAMSTREAM </span>"
-		"<span style='color:#F5A623; font-size:18px; font-weight:800; "
-		"letter-spacing:0.6px;'>BRIDGE</span>",
-		header);
-	brandCol->addWidget(lblLogo);
+	auto *brandText = new QVBoxLayout();
+	brandText->setSpacing(0);
+	auto *lblBrand1 = new QLabel("CAMSTREAM", sidebar);
+	lblBrand1->setObjectName("brandTitle");
+	auto *lblBrand2 = new QLabel("BRIDGE", sidebar);
+	lblBrand2->setObjectName("brandBridge");
+	auto *lblSub = new QLabel("NDI® CAMERA RECEIVER", sidebar);
+	lblSub->setObjectName("brandSubtitle");
+	brandText->addWidget(lblBrand1);
+	brandText->addWidget(lblBrand2);
+	brandText->addWidget(lblSub);
+	brandRow->addLayout(brandText, 1);
+	sl->addLayout(brandRow);
 
-	auto *lblSub = new QLabel(
-		"Celular → vMix / Corte / SMIX / OBS (NDI)", header);
-	lblSub->setObjectName("SubtitleLabel");
-	brandCol->addWidget(lblSub);
-	hl->addLayout(brandCol, 1);
+	sl->addSpacing(6);
+	sl->addWidget(makeDivider(sidebar));
+	sl->addSpacing(4);
 
-	lblGlobalStatus_ = new QLabel("AGUARDANDO", header);
-	lblGlobalStatus_->setObjectName("GlobalStatusBadge");
-	lblGlobalStatus_->setAlignment(Qt::AlignCenter);
-	lblGlobalStatus_->setMinimumWidth(148);
-	hl->addWidget(lblGlobalStatus_);
+	// 5 itens de navegacao
+	navGroup_ = new QButtonGroup(this);
+	navGroup_->setExclusive(true);
 
-	root->addWidget(header);
+	const QStringList navLabels = {
+		"  Câmeras",
+		"  Áudio & NDI",
+		"  Configurações",
+		"  Logs de Sistema",
+		"  Guia rápido",
+	};
+	for (int i = 0; i < navLabels.size(); ++i) {
+		auto *btn = new QPushButton(navLabels[i], sidebar);
+		btn->setProperty("class", "navButton");
+		btn->setCheckable(true);
+		btn->setCursor(Qt::PointingHandCursor);
+		if (i == 0)
+			btn->setChecked(true);
+		navGroup_->addButton(btn, i);
+		sl->addWidget(btn);
+	}
+	connect(navGroup_, &QButtonGroup::idClicked, this,
+		&MainWindow::switchPage);
+
+	sl->addStretch(1);
+	sl->addWidget(makeDivider(sidebar));
+	sl->addSpacing(4);
+
+	auto *lblVer = new QLabel(
+		QString("CamStream Bridge v%1").arg(kAppVersion), sidebar);
+	lblVer->setObjectName("MutedLabel");
+	lblVer->setAlignment(Qt::AlignCenter);
+	sl->addWidget(lblVer);
+
+	auto *btnDiag = new QPushButton("Exportar diagnóstico", sidebar);
+	btnDiag->setProperty("class", "btnSecondary");
+	btnDiag->setCursor(Qt::PointingHandCursor);
+	connect(btnDiag, &QPushButton::clicked, this,
+		&MainWindow::exportDiagnostics);
+	sl->addWidget(btnDiag);
+
+	auto *btnAbout = new QPushButton("Sobre / licenças", sidebar);
+	btnAbout->setObjectName("LinkButton");
+	btnAbout->setCursor(Qt::PointingHandCursor);
+	connect(btnAbout, &QPushButton::clicked, this,
+		&MainWindow::showAboutDialog);
+	sl->addWidget(btnAbout);
+
+	return sidebar;
 }
 
-QWidget *MainWindow::buildCamerasTab()
+QWidget *MainWindow::buildHeader(QWidget *parent)
+{
+	auto *header = new QFrame(parent);
+	header->setStyleSheet(
+		"background-color: transparent; "
+		"border-bottom: 1px solid rgba(255, 255, 255, 0.08);");
+	auto *hl = new QHBoxLayout(header);
+	hl->setContentsMargins(24, 16, 24, 14);
+	hl->setSpacing(12);
+
+	auto *titleCol = new QVBoxLayout();
+	titleCol->setSpacing(2);
+	lblScreenTitle_ = new QLabel("Câmeras", header);
+	lblScreenTitle_->setObjectName("screenTitle");
+	lblScreenSubtitle_ = new QLabel(
+		"Celular → Corte / vMix / SMIX / OBS (NDI)", header);
+	lblScreenSubtitle_->setObjectName("screenSubtitle");
+	titleCol->addWidget(lblScreenTitle_);
+	titleCol->addWidget(lblScreenSubtitle_);
+	hl->addLayout(titleCol, 1);
+
+	lblGlobalStatus_ = new QLabel("● AGUARDANDO", header);
+	lblGlobalStatus_->setObjectName("statusPillGlobal");
+	lblGlobalStatus_->setProperty("status", "aguardando");
+	lblGlobalStatus_->setAlignment(Qt::AlignCenter);
+	lblGlobalStatus_->setMinimumWidth(156);
+	hl->addWidget(lblGlobalStatus_);
+
+	return header;
+}
+
+void MainWindow::switchPage(int index)
+{
+	if (!stack_ || index < 0 || index >= stack_->count())
+		return;
+	stack_->setCurrentIndex(index);
+	if (navGroup_) {
+		if (auto *btn = navGroup_->button(index))
+			btn->setChecked(true);
+	}
+	switch (index) {
+	case 0:
+		lblScreenTitle_->setText("Câmeras");
+		lblScreenSubtitle_->setText(
+			"Celular → Corte / vMix / SMIX / OBS (NDI)");
+		break;
+	case 1:
+		lblScreenTitle_->setText("Áudio & NDI");
+		lblScreenSubtitle_->setText(
+			"Ganho master, medidor ao vivo e fontes NDI publicadas");
+		break;
+	case 2:
+		lblScreenTitle_->setText("Configurações");
+		lblScreenSubtitle_->setText(
+			"Tally automático, comportamento e pasta de logs");
+		break;
+	case 3:
+		lblScreenTitle_->setText("Logs de Sistema");
+		lblScreenSubtitle_->setText(
+			"Diagnóstico em tempo real para suporte e bancada");
+		break;
+	case 4:
+		lblScreenTitle_->setText("Guia rápido");
+		lblScreenSubtitle_->setText(
+			"Passo a passo offline, legenda de cores e solução de problemas");
+		break;
+	}
+}
+
+QWidget *MainWindow::buildCamerasPage()
 {
 	auto *page = new QWidget(this);
 	auto *outer = new QVBoxLayout(page);
-	outer->setContentsMargins(0, 12, 0, 0);
-	outer->setSpacing(12);
+	outer->setContentsMargins(0, 0, 0, 0);
+	outer->setSpacing(0);
 
-	// Banner de erro: exibido apenas se o NDI Runtime nao estiver instalado no PC
-	auto *ndiErr = new QFrame(page);
+	auto *body = new QWidget(page);
+	auto *bl = new QVBoxLayout(body);
+	bl->setContentsMargins(24, 16, 24, 14);
+	bl->setSpacing(12);
+
+	// Banner NDI Runtime ausente
+	auto *ndiErr = new QFrame(body);
 	ndiErr->setStyleSheet(
-		"QFrame { background-color: #2E131D; border: 1px solid #C81E2B; "
-		"border-radius: 10px; }");
+		"QFrame { background-color: rgba(255, 69, 58, 0.14); "
+		"border: 1px solid rgba(255, 69, 58, 0.55); border-radius: 12px; }");
 	auto *nel = new QHBoxLayout(ndiErr);
 	nel->setContentsMargins(16, 12, 16, 12);
 	nel->setSpacing(12);
@@ -160,11 +388,12 @@ QWidget *MainWindow::buildCamerasTab()
 		"para publicar suas câmeras no Corte, vMix, SMIX ou OBS.</span>",
 		ndiErr);
 	lblNdiErrText->setWordWrap(true);
-	lblNdiErrText->setStyleSheet("background: transparent; color: #FFFFFF; font-size: 13px;");
+	lblNdiErrText->setStyleSheet(
+		"background: transparent; border: none; color: #FFFFFF; font-size: 13px;");
 	nel->addWidget(lblNdiErrText, 1);
 
 	auto *btnDownloadNdi = new QPushButton("Baixar NDI Tools", ndiErr);
-	btnDownloadNdi->setObjectName("AccentButton");
+	btnDownloadNdi->setProperty("class", "btnPrimary");
 	btnDownloadNdi->setCursor(Qt::PointingHandCursor);
 	connect(btnDownloadNdi, &QPushButton::clicked, this, [] {
 		QDesktopServices::openUrl(QUrl("https://ndi.video/tools/"));
@@ -173,21 +402,20 @@ QWidget *MainWindow::buildCamerasTab()
 
 	ndiMissingBanner_ = ndiErr;
 	ndiMissingBanner_->setVisible(false);
-	outer->addWidget(ndiMissingBanner_);
+	bl->addWidget(ndiMissingBanner_);
 
-	// Estado vazio desenhado: fluxo visual + 3 passos curtos + botao "Ver guia"
-	auto *empty = new QFrame(page);
-	empty->setObjectName("EmptyStateCard");
+	// Estado vazio
+	auto *empty = new QFrame(body);
+	empty->setProperty("class", "glassCard");
 	auto *el = new QVBoxLayout(empty);
 	el->setContentsMargins(24, 22, 24, 22);
 	el->setSpacing(14);
 
 	auto *heroRow = new QHBoxLayout();
 	heroRow->setSpacing(16);
-
 	auto *lblHeroIcon = new QLabel(empty);
-	lblHeroIcon->setPixmap(makeBaseAppPixmap(56));
-	lblHeroIcon->setFixedSize(56, 56);
+	lblHeroIcon->setPixmap(makeBaseAppPixmap(52));
+	lblHeroIcon->setFixedSize(52, 52);
 	heroRow->addWidget(lblHeroIcon, 0, Qt::AlignTop);
 
 	auto *heroCol = new QVBoxLayout();
@@ -195,15 +423,15 @@ QWidget *MainWindow::buildCamerasTab()
 	auto *lblEmptyTitle =
 		new QLabel("Pronto para receber suas câmeras", empty);
 	lblEmptyTitle->setStyleSheet(
-		"font-size: 17px; font-weight: 800; color: #F2EEF8;");
+		"font-size: 17px; font-weight: 800; color: #F5F7FA;");
 	heroCol->addWidget(lblEmptyTitle);
 
 	auto *lblFlow = new QLabel(
-		"<span style='background:#14101D; border:1px solid #372A52; padding:2px 8px; color:#F2EEF8;'>Celular (CamStream Pro)</span>"
+		"<span style='background:#08090C; border:1px solid rgba(255,255,255,0.12); padding:2px 8px; color:#F5F7FA;'>Celular (CamStream Pro)</span>"
 		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
-		"<span style='background:#14101D; border:1px solid #F5A623; padding:2px 8px; color:#F5A623; font-weight:700;'>CamStream Bridge</span>"
+		"<span style='background:#08090C; border:1px solid #F5A623; padding:2px 8px; color:#F5A623; font-weight:700;'>CamStream Bridge</span>"
 		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
-		"<span style='background:#14101D; border:1px solid #372A52; padding:2px 8px; color:#5EE07D;'>Corte / vMix / SMIX / OBS (NDI)</span>",
+		"<span style='background:#08090C; border:1px solid rgba(46,204,113,0.45); padding:2px 8px; color:#2ECC71;'>Corte / vMix / SMIX / OBS (NDI)</span>",
 		empty);
 	lblFlow->setWordWrap(true);
 	lblFlow->setStyleSheet("font-size: 12px;");
@@ -218,93 +446,163 @@ QWidget *MainWindow::buildCamerasTab()
 		empty);
 	lblSteps->setWordWrap(true);
 	lblSteps->setStyleSheet(
-		"color: #B8AEC9; font-size: 13px; line-height: 1.55;");
+		"color: #9BA3B4; font-size: 13px; line-height: 1.55;");
 	el->addWidget(lblSteps);
 
 	auto *btnRow = new QHBoxLayout();
 	btnRow->setSpacing(10);
 	auto *btnVerGuia = new QPushButton("Abrir guia completo", empty);
-	btnVerGuia->setObjectName("AccentButton");
+	btnVerGuia->setProperty("class", "btnPrimary");
 	btnVerGuia->setCursor(Qt::PointingHandCursor);
 	connect(btnVerGuia, &QPushButton::clicked, this,
-		[this] { tabs_->setCurrentIndex(2); });
+		[this] { switchPage(4); });
 	btnRow->addWidget(btnVerGuia);
 
 	auto *lblHintWait = new QLabel(
 		"Escutando descoberta automática na rede local (UDP 47810)...",
 		empty);
-	lblHintWait->setStyleSheet("color: #8E84A3; font-size: 12px;");
+	lblHintWait->setStyleSheet("color: #6B7280; font-size: 12px;");
 	btnRow->addWidget(lblHintWait);
 	btnRow->addStretch(1);
 	el->addLayout(btnRow);
 
 	emptyStateCard_ = empty;
-	outer->addWidget(emptyStateCard_);
+	bl->addWidget(emptyStateCard_);
 
-	// Area rolavel de cartoes de camera
-	auto *scroll = new QScrollArea(page);
+	// Area rolavel de cartoes
+	auto *scroll = new QScrollArea(body);
 	scroll->setWidgetResizable(true);
 	auto *container = new QWidget(scroll);
 	cardsLayout_ = new QVBoxLayout(container);
-	cardsLayout_->setContentsMargins(0, 0, 0, 0);
+	cardsLayout_->setContentsMargins(0, 0, 4, 0);
 	cardsLayout_->setSpacing(12);
 	cardsLayout_->addStretch(1);
 	scroll->setWidget(container);
-	outer->addWidget(scroll, 1);
+	bl->addWidget(scroll, 1);
 
+	outer->addWidget(body, 1);
+
+	// Bottom Dock fixo na tela Cameras
+	auto *dock = new QFrame(page);
+	dock->setObjectName("bottomDock");
+	auto *dl = new QHBoxLayout(dock);
+	dl->setContentsMargins(24, 10, 24, 10);
+	dl->setSpacing(12);
+
+	const int initGain = static_cast<int>(std::lround(settings_.audioGainDb));
+	dockLblGain_ = new QLabel(
+		QString("Ganho %1%2 dB")
+			.arg(initGain >= 0 ? "+" : "")
+			.arg(initGain),
+		dock);
+	dockLblGain_->setFixedWidth(92);
+	dockLblGain_->setStyleSheet("font-weight: 700; font-size: 12px;");
+	dl->addWidget(dockLblGain_);
+
+	dockSliderGain_ = new QSlider(Qt::Horizontal, dock);
+	dockSliderGain_->setRange(-12, 30);
+	dockSliderGain_->setValue(initGain);
+	dockSliderGain_->setFixedWidth(130);
+	connect(dockSliderGain_, &QSlider::valueChanged, this,
+		&MainWindow::applyGainChange);
+	dl->addWidget(dockSliderGain_);
+
+	dockVuMeter_ = new SegmentedVuMeter(dock);
+	dockVuMeter_->setFixedSize(110, 22);
+	dl->addWidget(dockVuMeter_);
+
+	dockBtnMute_ = new QPushButton(
+		settings_.audioMuted ? "Mutado" : "Mudo", dock);
+	dockBtnMute_->setCheckable(true);
+	dockBtnMute_->setChecked(settings_.audioMuted);
+	dockBtnMute_->setCursor(Qt::PointingHandCursor);
+	if (settings_.audioMuted) {
+		dockBtnMute_->setStyleSheet(
+			"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
+	}
+	connect(dockBtnMute_, &QPushButton::toggled, this,
+		&MainWindow::applyMuteChange);
+	dl->addWidget(dockBtnMute_);
+
+	dl->addStretch(1);
+
+	dockLblTallyMode_ =
+		new QLabel(tallyModeShortLabel(settings_.tallyMode), dock);
+	dockLblTallyMode_->setProperty("class", "telemetryTag");
+	dl->addWidget(dockLblTallyMode_);
+
+	auto *lblUdp = new QLabel("UDP 47810", dock);
+	lblUdp->setProperty("class", "telemetryTag");
+	dl->addWidget(lblUdp);
+
+	auto *btnAddCam = new QPushButton("+ Adicionar IP", dock);
+	btnAddCam->setProperty("class", "btnPrimary");
+	btnAddCam->setCursor(Qt::PointingHandCursor);
+	btnAddCam->setToolTip(
+		"Conectar manualmente a um celular digitando o IP (caso a rede bloqueie descoberta UDP).");
+	connect(btnAddCam, &QPushButton::clicked, this,
+		&MainWindow::addManualCameraDialog);
+	dl->addWidget(btnAddCam);
+
+	outer->addWidget(dock);
 	return page;
 }
 
-QWidget *MainWindow::buildSettingsTab()
+QWidget *MainWindow::buildAudioNdiPage()
 {
 	auto *scroll = new QScrollArea(this);
 	scroll->setWidgetResizable(true);
 	auto *page = new QWidget(scroll);
 	auto *layout = new QVBoxLayout(page);
-	layout->setContentsMargins(0, 12, 6, 0);
-	layout->setSpacing(12);
+	layout->setContentsMargins(24, 18, 24, 18);
+	layout->setSpacing(14);
 
-	// Cartao Audio
-	auto *audioCard = new QFrame(page);
-	audioCard->setObjectName("SectionCard");
-	auto *al = new QVBoxLayout(audioCard);
-	al->setContentsMargins(16, 14, 16, 14);
-	al->setSpacing(10);
+	// Card Master Audio
+	auto *masterCard = new QFrame(page);
+	masterCard->setProperty("class", "glassCard");
+	auto *ml = new QVBoxLayout(masterCard);
+	ml->setContentsMargins(20, 18, 20, 18);
+	ml->setSpacing(12);
 
-	auto *lblAudioHeader = new QLabel("Áudio (saída NDI)", audioCard);
-	lblAudioHeader->setStyleSheet("font-size: 14px; font-weight: 800;");
-	al->addWidget(lblAudioHeader);
+	auto *topRow = new QHBoxLayout();
+	auto *lblTitle = new QLabel("Áudio Master (Saída NDI)", masterCard);
+	lblTitle->setProperty("class", "sectionTitle");
+	topRow->addWidget(lblTitle, 1);
+
+	auto *tagFmt = new QLabel("48 kHz  •  Estéreo  •  Float Planar", masterCard);
+	tagFmt->setProperty("class", "telemetryTag");
+	topRow->addWidget(tagFmt);
+	ml->addLayout(topRow);
 
 	auto *gainRow = new QHBoxLayout();
-	gainRow->setSpacing(10);
+	gainRow->setSpacing(14);
+
 	const int initGain = static_cast<int>(std::lround(settings_.audioGainDb));
 	lblGainValue_ = new QLabel(
-		QString("Ganho: %1%2 dB").arg(initGain >= 0 ? "+" : "").arg(initGain),
-		audioCard);
-	lblGainValue_->setFixedWidth(108);
+		QString("Ganho: %1%2 dB")
+			.arg(initGain >= 0 ? "+" : "")
+			.arg(initGain),
+		masterCard);
+	lblGainValue_->setFixedWidth(116);
+	lblGainValue_->setStyleSheet("font-weight: 700; font-size: 13.5px;");
 	gainRow->addWidget(lblGainValue_);
 
 	auto *sliderCol = new QVBoxLayout();
-	sliderCol->setSpacing(2);
-	sliderGain_ = new QSlider(Qt::Horizontal, audioCard);
+	sliderCol->setSpacing(4);
+	sliderGain_ = new QSlider(Qt::Horizontal, masterCard);
 	sliderGain_->setRange(-12, 30);
 	sliderGain_->setValue(initGain);
-	connect(sliderGain_, &QSlider::valueChanged, this, [this](int val) {
-		lblGainValue_->setText(
-			QString("Ganho: %1%2 dB").arg(val >= 0 ? "+" : "").arg(val));
-		settings_.audioGainDb = static_cast<float>(val);
-		engine_.setAudioGainDb(settings_.audioGainDb);
-		persistSettings();
-	});
+	connect(sliderGain_, &QSlider::valueChanged, this,
+		&MainWindow::applyGainChange);
 	sliderCol->addWidget(sliderGain_);
 
 	auto *scaleRow = new QHBoxLayout();
 	scaleRow->setContentsMargins(0, 0, 0, 0);
-	auto *lblMin = new QLabel("-12 dB", audioCard);
-	auto *lblMid = new QLabel("0 dB", audioCard);
-	auto *lblMax = new QLabel("+30 dB", audioCard);
+	auto *lblMin = new QLabel("-12 dB", masterCard);
+	auto *lblMid = new QLabel("0 dB", masterCard);
+	auto *lblMax = new QLabel("+30 dB", masterCard);
 	for (auto *l : {lblMin, lblMid, lblMax})
-		l->setStyleSheet("color: #8E84A3; font-size: 11px;");
+		l->setStyleSheet("color: #6B7280; font-size: 11px;");
 	scaleRow->addWidget(lblMin);
 	scaleRow->addStretch(1);
 	scaleRow->addWidget(lblMid);
@@ -313,45 +611,87 @@ QWidget *MainWindow::buildSettingsTab()
 	sliderCol->addLayout(scaleRow);
 	gainRow->addLayout(sliderCol, 1);
 
-	settingsAudioMeter_ = new MiniAudioMeter(audioCard);
-	gainRow->addWidget(settingsAudioMeter_);
+	masterVuMeter_ = new SegmentedVuMeter(masterCard);
+	masterVuMeter_->setFixedSize(160, 26);
+	gainRow->addWidget(masterVuMeter_);
 
-	btnMuteAudio_ = new QPushButton(settings_.audioMuted ? "Mutado" : "Mudo",
-					audioCard);
+	btnMuteAudio_ = new QPushButton(
+		settings_.audioMuted ? "Mutado" : "Mudo", masterCard);
 	btnMuteAudio_->setCheckable(true);
 	btnMuteAudio_->setChecked(settings_.audioMuted);
+	btnMuteAudio_->setCursor(Qt::PointingHandCursor);
 	if (settings_.audioMuted) {
 		btnMuteAudio_->setStyleSheet(
-			"background-color: #C81E2B; color: #FFFFFF;");
+			"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
 	}
-	btnMuteAudio_->setCursor(Qt::PointingHandCursor);
-	connect(btnMuteAudio_, &QPushButton::toggled, this, [this](bool muted) {
-		settings_.audioMuted = muted;
-		engine_.setAudioMuted(muted);
-		btnMuteAudio_->setText(muted ? "Mutado" : "Mudo");
-		btnMuteAudio_->setStyleSheet(
-			muted ? "background-color: #C81E2B; color: #FFFFFF;"
-			      : "");
-		persistSettings();
-	});
+	connect(btnMuteAudio_, &QPushButton::toggled, this,
+		&MainWindow::applyMuteChange);
 	gainRow->addWidget(btnMuteAudio_);
-	al->addLayout(gainRow);
-	layout->addWidget(audioCard);
+	ml->addLayout(gainRow);
+	layout->addWidget(masterCard);
 
-	// Cartao Tally e NDI
+	// Grid 2 colunas: Canais por Camera (esq) + Saidas NDI Ativas (dir)
+	auto *grid = new QHBoxLayout();
+	grid->setSpacing(14);
+
+	auto *chCard = new QFrame(page);
+	chCard->setProperty("class", "glassCard");
+	auto *chl = new QVBoxLayout(chCard);
+	chl->setContentsMargins(18, 16, 18, 16);
+	chl->setSpacing(10);
+	auto *lblChTitle = new QLabel("Canais por Câmera", chCard);
+	lblChTitle->setProperty("class", "sectionTitle");
+	chl->addWidget(lblChTitle);
+	audioChannelsLayout_ = new QVBoxLayout();
+	audioChannelsLayout_->setSpacing(8);
+	chl->addLayout(audioChannelsLayout_);
+	chl->addStretch(1);
+	grid->addWidget(chCard, 1);
+
 	auto *ndiCard = new QFrame(page);
-	ndiCard->setObjectName("SectionCard");
-	auto *nl = new QVBoxLayout(ndiCard);
-	nl->setContentsMargins(16, 14, 16, 14);
-	nl->setSpacing(10);
+	ndiCard->setProperty("class", "glassCard");
+	auto *ndl = new QVBoxLayout(ndiCard);
+	ndl->setContentsMargins(18, 16, 18, 16);
+	ndl->setSpacing(10);
+	auto *lblNdiTitle = new QLabel("Saídas NDI Ativas", ndiCard);
+	lblNdiTitle->setProperty("class", "sectionTitle");
+	ndl->addWidget(lblNdiTitle);
+	ndiOutputsLayout_ = new QVBoxLayout();
+	ndiOutputsLayout_->setSpacing(8);
+	ndl->addLayout(ndiOutputsLayout_);
+	ndl->addStretch(1);
+	grid->addWidget(ndiCard, 1);
 
-	auto *lblNdiHeader = new QLabel("Tally, Fonte NDI e Comportamento", ndiCard);
-	lblNdiHeader->setStyleSheet("font-size: 14px; font-weight: 800;");
+	layout->addLayout(grid);
+	layout->addStretch(1);
+
+	scroll->setWidget(page);
+	return scroll;
+}
+
+QWidget *MainWindow::buildSettingsPage()
+{
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	auto *page = new QWidget(scroll);
+	auto *layout = new QVBoxLayout(page);
+	layout->setContentsMargins(24, 18, 24, 18);
+	layout->setSpacing(14);
+
+	// Card 1: Tally e Fonte NDI
+	auto *ndiCard = new QFrame(page);
+	ndiCard->setProperty("class", "glassCard");
+	auto *nl = new QVBoxLayout(ndiCard);
+	nl->setContentsMargins(20, 18, 20, 18);
+	nl->setSpacing(12);
+
+	auto *lblNdiHeader = new QLabel("Tally e Fonte NDI", ndiCard);
+	lblNdiHeader->setProperty("class", "sectionTitle");
 	nl->addWidget(lblNdiHeader);
 
 	auto *tallyModeRow = new QHBoxLayout();
 	auto *lblTallyMode = new QLabel("Modo de Tally:", ndiCard);
-	lblTallyMode->setFixedWidth(130);
+	lblTallyMode->setFixedWidth(140);
 	tallyModeRow->addWidget(lblTallyMode);
 
 	comboTallyMode_ = new QComboBox(ndiCard);
@@ -372,6 +712,9 @@ QWidget *MainWindow::buildSettingsTab()
 				comboTallyMode_->itemData(idx).toInt());
 			settings_.tallyMode = mode;
 			engine_.setTallyMode(mode);
+			if (dockLblTallyMode_)
+				dockLblTallyMode_->setText(
+					tallyModeShortLabel(mode));
 			persistSettings();
 		});
 	tallyModeRow->addWidget(comboTallyMode_, 1);
@@ -379,15 +722,16 @@ QWidget *MainWindow::buildSettingsTab()
 
 	auto *ndiNameRow = new QHBoxLayout();
 	auto *lblNdiName = new QLabel("Prefixo NDI padrão:", ndiCard);
-	lblNdiName->setFixedWidth(130);
+	lblNdiName->setFixedWidth(140);
 	ndiNameRow->addWidget(lblNdiName);
 
 	editNdiName_ = new QLineEdit(settings_.ndiSourceName, ndiCard);
 	editNdiName_->setToolTip(
-		"Usado como prefixo padrão de novas câmeras. Cada câmera pode ser renomeada individualmente na aba Câmeras.");
+		"Prefixo padrão para novas câmeras. Cada câmera pode ser renomeada individualmente na tela Câmeras.");
 	ndiNameRow->addWidget(editNdiName_, 1);
 
 	btnApplyNdiName_ = new QPushButton("Aplicar", ndiCard);
+	btnApplyNdiName_->setProperty("class", "btnPrimary");
 	btnApplyNdiName_->setCursor(Qt::PointingHandCursor);
 	connect(btnApplyNdiName_, &QPushButton::clicked, this, [this] {
 		const QString clean = editNdiName_->text().trimmed();
@@ -399,51 +743,67 @@ QWidget *MainWindow::buildSettingsTab()
 	});
 	ndiNameRow->addWidget(btnApplyNdiName_);
 	nl->addLayout(ndiNameRow);
+	layout->addWidget(ndiCard);
 
-	chkMinimizeToTray_ =
-		new QCheckBox("Minimizar para a bandeja ao fechar a janela", ndiCard);
-	chkMinimizeToTray_->setChecked(settings_.minimizeToTray);
-	connect(chkMinimizeToTray_, &QCheckBox::toggled, this,
+	// Card 2: Comportamento do Aplicativo (4 ToggleSwitches)
+	auto *behCard = new QFrame(page);
+	behCard->setProperty("class", "glassCard");
+	auto *bl = new QVBoxLayout(behCard);
+	bl->setContentsMargins(20, 18, 20, 18);
+	bl->setSpacing(6);
+
+	auto *lblBehHeader = new QLabel("Comportamento do Aplicativo", behCard);
+	lblBehHeader->setProperty("class", "sectionTitle");
+	bl->addWidget(lblBehHeader);
+
+	bl->addWidget(makeToggleRow(
+		"Minimizar para a bandeja ao fechar",
+		"Mantém o Bridge rodando em segundo plano ao clicar no X da janela.",
+		swMinimizeToTray_, settings_.minimizeToTray, behCard));
+	connect(swMinimizeToTray_, &ToggleSwitch::toggled, this,
 		[this](bool checked) {
 			settings_.minimizeToTray = checked;
 			persistSettings();
 		});
-	nl->addWidget(chkMinimizeToTray_);
 
-	chkAutoReconnect_ =
-		new QCheckBox("Reconexão automática ao celular", ndiCard);
-	chkAutoReconnect_->setChecked(settings_.autoReconnect);
-	connect(chkAutoReconnect_, &QCheckBox::toggled, this,
+	bl->addWidget(makeDivider(behCard));
+	bl->addWidget(makeToggleRow(
+		"Reconexão automática ao celular",
+		"Reconecta sozinho se o Wi-Fi oscilar ou o app reiniciar a transmissão.",
+		swAutoReconnect_, settings_.autoReconnect, behCard));
+	connect(swAutoReconnect_, &ToggleSwitch::toggled, this,
 		[this](bool checked) {
 			settings_.autoReconnect = checked;
 			engine_.setAutoReconnect(checked);
 			persistSettings();
 		});
-	nl->addWidget(chkAutoReconnect_);
 
-	auto *chkPreviewThumb = new QCheckBox(
-		"Mostrar miniatura de preview ao vivo nos cartões (5 fps, leve)",
-		ndiCard);
-	chkPreviewThumb->setChecked(settings_.showPreviewThumbnails);
-	connect(chkPreviewThumb, &QCheckBox::toggled, this,
+	bl->addWidget(makeDivider(behCard));
+	bl->addWidget(makeToggleRow(
+		"Miniatura de preview ao vivo nos cartões",
+		"Exibe preview leve 16:9 a 5 fps em cada câmera sem adicionar atraso ao NDI.",
+		swPreviewThumb_, settings_.showPreviewThumbnails, behCard));
+	connect(swPreviewThumb_, &ToggleSwitch::toggled, this,
 		[this](bool checked) {
 			settings_.showPreviewThumbnails = checked;
 			engine_.setShowPreviewThumbnails(checked);
 			persistSettings();
 		});
-	nl->addWidget(chkPreviewThumb);
 
+	bl->addWidget(makeDivider(behCard));
 #ifdef _WIN32
-	const QString startLabel =
-		"Iniciar com o Windows (minimizado na bandeja)";
+	const QString startTitle = "Iniciar com o Windows";
+	const QString startDesc =
+		"Abre o CamStream Bridge minimizado na bandeja ao ligar o PC.";
 #else
-	const QString startLabel =
-		"Iniciar com o sistema (minimizado na bandeja)";
+	const QString startTitle = "Iniciar com o sistema";
+	const QString startDesc =
+		"Abre o CamStream Bridge minimizado na bandeja ao iniciar a sessão.";
 #endif
-	chkStartWithSystem_ = new QCheckBox(startLabel, ndiCard);
-	chkStartWithSystem_->setChecked(
-		AppSettingsStore::isStartWithSystemEnabled());
-	connect(chkStartWithSystem_, &QCheckBox::toggled, this,
+	bl->addWidget(makeToggleRow(
+		startTitle, startDesc, swStartWithSystem_,
+		AppSettingsStore::isStartWithSystemEnabled(), behCard));
+	connect(swStartWithSystem_, &ToggleSwitch::toggled, this,
 		[this](bool checked) {
 			if (!AppSettingsStore::setStartWithSystemEnabled(checked)) {
 				QMessageBox::warning(
@@ -451,207 +811,339 @@ QWidget *MainWindow::buildSettingsTab()
 					"Não foi possível alterar a opção de inicialização com o sistema.");
 			}
 		});
-	nl->addWidget(chkStartWithSystem_);
+
+	layout->addWidget(behCard);
+
+	// Card 3: Diagnostico e Armazenamento
+	auto *diagCard = new QFrame(page);
+	diagCard->setProperty("class", "glassCard");
+	auto *dl = new QVBoxLayout(diagCard);
+	dl->setContentsMargins(20, 18, 20, 18);
+	dl->setSpacing(10);
+
+	auto *lblDiagHeader =
+		new QLabel("Diagnóstico e Armazenamento", diagCard);
+	lblDiagHeader->setProperty("class", "sectionTitle");
+	dl->addWidget(lblDiagHeader);
 
 	auto *logsRow = new QHBoxLayout();
-	auto *lblLogsDir = new QLabel("Pasta de logs:", ndiCard);
-	lblLogsDir->setFixedWidth(130);
+	auto *lblLogsDir = new QLabel("Pasta de logs:", diagCard);
+	lblLogsDir->setFixedWidth(140);
 	logsRow->addWidget(lblLogsDir);
 
-	editLogsDir_ = new QLineEdit(QDir::toNativeSeparators(logsDir_), ndiCard);
+	editLogsDir_ =
+		new QLineEdit(QDir::toNativeSeparators(logsDir_), diagCard);
 	editLogsDir_->setReadOnly(true);
 	logsRow->addWidget(editLogsDir_, 1);
 
-	auto *btnOpenLogs = new QPushButton("Abrir pasta", ndiCard);
+	auto *btnOpenLogs = new QPushButton("Abrir pasta", diagCard);
+	btnOpenLogs->setProperty("class", "btnSecondary");
 	btnOpenLogs->setCursor(Qt::PointingHandCursor);
 	connect(btnOpenLogs, &QPushButton::clicked, this,
 		&MainWindow::openLogsFolder);
 	logsRow->addWidget(btnOpenLogs);
-	nl->addLayout(logsRow);
-	layout->addWidget(ndiCard);
+	dl->addLayout(logsRow);
+	layout->addWidget(diagCard);
 
-	// Cartao Log ao vivo (recolhido por padrao para nao assustar leigos)
-	auto *logCard = new QFrame(page);
-	logCard->setObjectName("SectionCard");
-	auto *ll = new QVBoxLayout(logCard);
-	ll->setContentsMargins(16, 12, 16, 12);
-	ll->setSpacing(8);
-
-	auto *logHeaderRow = new QHBoxLayout();
-	auto *lblLogHeader = new QLabel("Detalhes técnicos (log)", logCard);
-	lblLogHeader->setStyleSheet("font-size: 14px; font-weight: 700;");
-	logHeaderRow->addWidget(lblLogHeader, 1);
-
-	auto *btnToggleLog = new QPushButton("Mostrar log ▾", logCard);
-	btnToggleLog->setCheckable(true);
-	btnToggleLog->setCursor(Qt::PointingHandCursor);
-	logHeaderRow->addWidget(btnToggleLog);
-	ll->addLayout(logHeaderRow);
-
-	logViewer_ = new QPlainTextEdit(logCard);
-	logViewer_->setReadOnly(true);
-	logViewer_->setMinimumHeight(150);
-	logViewer_->setStyleSheet(
-		"font-family: Consolas, monospace; font-size: 11.5px; "
-		"background-color: #14101D; color: #B8AEC9;");
-	logViewer_->setVisible(false);
-	connect(btnToggleLog, &QPushButton::toggled, this,
-		[this, btnToggleLog](bool open) {
-			logViewer_->setVisible(open);
-			btnToggleLog->setText(open ? "Ocultar log ▴"
-						   : "Mostrar log ▾");
-		});
-	ll->addWidget(logViewer_);
-	layout->addWidget(logCard);
 	layout->addStretch(1);
-
 	scroll->setWidget(page);
 	return scroll;
 }
 
-QWidget *MainWindow::buildGuideTab()
+QWidget *MainWindow::buildLogsPage()
+{
+	auto *page = new QWidget(this);
+	auto *layout = new QVBoxLayout(page);
+	layout->setContentsMargins(24, 18, 24, 16);
+	layout->setSpacing(12);
+
+	// Barra de filtros + busca + acoes
+	auto *topBar = new QHBoxLayout();
+	topBar->setSpacing(8);
+
+	logFilterGroup_ = new QButtonGroup(this);
+	logFilterGroup_->setExclusive(true);
+	const QStringList filters = {"Todos", "Conexão", "Tally",
+				     "Controle Remoto", "Alertas"};
+	for (int i = 0; i < filters.size(); ++i) {
+		auto *pill = new QPushButton(filters[i], page);
+		pill->setProperty("class", "filterPill");
+		pill->setCheckable(true);
+		pill->setCursor(Qt::PointingHandCursor);
+		if (i == 0)
+			pill->setChecked(true);
+		logFilterGroup_->addButton(pill, i);
+		topBar->addWidget(pill);
+	}
+	connect(logFilterGroup_, &QButtonGroup::idClicked, this,
+		[this](int idx) {
+			logFilterIndex_ = idx;
+			updateLogsView(EngineSnapshot{}, true);
+		});
+
+	topBar->addStretch(1);
+
+	editLogSearch_ = new QLineEdit(page);
+	editLogSearch_->setPlaceholderText("Filtrar logs...");
+	editLogSearch_->setFixedWidth(210);
+	connect(editLogSearch_, &QLineEdit::textChanged, this, [this] {
+		updateLogsView(EngineSnapshot{}, true);
+	});
+	topBar->addWidget(editLogSearch_);
+
+	auto *btnCopy = new QPushButton("Copiar", page);
+	btnCopy->setProperty("class", "btnSecondary");
+	btnCopy->setCursor(Qt::PointingHandCursor);
+	connect(btnCopy, &QPushButton::clicked, this, [this] {
+		if (logViewer_)
+			QApplication::clipboard()->setText(
+				logViewer_->toPlainText());
+	});
+	topBar->addWidget(btnCopy);
+
+	auto *btnClear = new QPushButton("Limpar", page);
+	btnClear->setProperty("class", "btnSecondary");
+	btnClear->setCursor(Qt::PointingHandCursor);
+	connect(btnClear, &QPushButton::clicked, this, [this] {
+		clearedLogOffset_ = cachedLogs_.size();
+		if (logViewer_)
+			logViewer_->clear();
+	});
+	topBar->addWidget(btnClear);
+
+	layout->addLayout(topBar);
+
+	// Console de logs
+	logViewer_ = new QPlainTextEdit(page);
+	logViewer_->setObjectName("logConsole");
+	logViewer_->setReadOnly(true);
+	layout->addWidget(logViewer_, 1);
+
+	// Rodape da tela de logs
+	auto *bottomBar = new QHBoxLayout();
+	bottomBar->setSpacing(10);
+	auto *lblDir = new QLabel(
+		"Pasta de logs: " + QDir::toNativeSeparators(logsDir_), page);
+	lblDir->setObjectName("MutedLabel");
+	bottomBar->addWidget(lblDir, 1);
+
+	auto *btnOpen = new QPushButton("Abrir pasta", page);
+	btnOpen->setProperty("class", "btnSecondary");
+	btnOpen->setCursor(Qt::PointingHandCursor);
+	connect(btnOpen, &QPushButton::clicked, this,
+		&MainWindow::openLogsFolder);
+	bottomBar->addWidget(btnOpen);
+
+	auto *btnExport = new QPushButton("Exportar diagnóstico (.zip)", page);
+	btnExport->setProperty("class", "btnPrimary");
+	btnExport->setCursor(Qt::PointingHandCursor);
+	connect(btnExport, &QPushButton::clicked, this,
+		&MainWindow::exportDiagnostics);
+	bottomBar->addWidget(btnExport);
+
+	layout->addLayout(bottomBar);
+	return page;
+}
+
+QWidget *MainWindow::buildGuidePage()
 {
 	auto *scroll = new QScrollArea(this);
 	scroll->setWidgetResizable(true);
 	auto *page = new QWidget(scroll);
 	auto *layout = new QVBoxLayout(page);
-	layout->setContentsMargins(0, 12, 6, 12);
-	layout->setSpacing(12);
+	layout->setContentsMargins(24, 18, 24, 18);
+	layout->setSpacing(14);
 
-	// Card 1: Passo a passo (1 ou mais cameras)
+	// Card superior: 3 passos horizontais
 	auto *stepsCard = new QFrame(page);
-	stepsCard->setObjectName("SectionCard");
+	stepsCard->setProperty("class", "glassCard");
 	auto *sl = new QVBoxLayout(stepsCard);
-	sl->setContentsMargins(18, 16, 18, 16);
-	sl->setSpacing(8);
+	sl->setContentsMargins(20, 18, 20, 18);
+	sl->setSpacing(14);
 
-	auto *lblT1 = new QLabel("1. Como conectar em 3 passos (1 ou mais câmeras)",
-				 stepsCard);
-	lblT1->setStyleSheet("font-size: 15px; font-weight: 800; color: #F5A623;");
-	sl->addWidget(lblT1);
+	auto *lblStepsTitle =
+		new QLabel("Como conectar em 3 passos (1 ou mais câmeras)",
+			   stepsCard);
+	lblStepsTitle->setProperty("class", "sectionTitle");
+	sl->addWidget(lblStepsTitle);
 
-	auto *lblBody1 = new QLabel(
-		"<b>Passo 1:</b> Conecte o(s) celular(es) na <b>mesma rede Wi-Fi</b> do PC (preferencialmente 5 GHz) ou via cabo USB.<br/>"
-		"<b>Passo 2:</b> Abra o <b>CamStream Pro</b> no celular, escolha o protocolo <b>Link</b> e toque em <b>Transmitir</b>.<br/>"
-		"<b>Passo 3:</b> No <b>Corte, vMix, SMIX ou OBS</b>, adicione uma entrada <b>NDI</b>:<br/>"
-		"&nbsp;&nbsp;• <b>1ª câmera:</b> aparece como <b>SEU-PC (CamStream Bridge)</b>.<br/>"
-		"&nbsp;&nbsp;• <b>2ª câmera em diante:</b> aparece como <b>SEU-PC (CamStream - Nome do Celular)</b>.<br/>"
-		"&nbsp;&nbsp;• Use o botão <b>Renomear</b> em cada cartão para dar nomes fixos (ex.: <i>Cam 1 - Altar</i>, <i>Cam 2 - Púlpito</i>) — ficam salvos para os próximos cultos/eventos.",
-		stepsCard);
-	lblBody1->setWordWrap(true);
-	lblBody1->setStyleSheet("color: #F2EEF8; font-size: 13px; line-height: 1.5;");
-	sl->addWidget(lblBody1);
+	auto *stepsRow = new QHBoxLayout();
+	stepsRow->setSpacing(14);
+
+	struct StepInfo {
+		const char *num;
+		const char *title;
+		const char *desc;
+	};
+	const StepInfo steps[3] = {
+		{"01", "Mesma rede Wi-Fi ou USB",
+		 "Conecte o(s) celular(es) na mesma rede Wi-Fi 5 GHz deste PC (ou via cabo USB com depuração ativa)."},
+		{"02", "Transmitir no modo Link",
+		 "Abra o CamStream Pro no celular, selecione o protocolo Link e toque em Transmitir. O cartão aparece aqui na hora."},
+		{"03", "Adicionar fonte NDI",
+		 "No Corte, vMix, SMIX ou OBS, adicione a fonte NDI \"CamStream Bridge\" (e \"CamStream - Nome\" para câmeras extras)."},
+	};
+
+	for (const auto &st : steps) {
+		auto *box = new QFrame(stepsCard);
+		box->setStyleSheet(
+			"QFrame { background-color: rgba(255,255,255,0.03); "
+			"border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; }");
+		auto *bl = new QVBoxLayout(box);
+		bl->setContentsMargins(14, 14, 14, 14);
+		bl->setSpacing(8);
+
+		auto *badge = new QLabel(st.num, box);
+		badge->setFixedSize(30, 30);
+		badge->setAlignment(Qt::AlignCenter);
+		badge->setStyleSheet(
+			"background-color: rgba(245,166,35,0.18); color: #F5A623; "
+			"border: 1px solid rgba(245,166,35,0.50); border-radius: 15px; "
+			"font-weight: 800; font-size: 12px;");
+		bl->addWidget(badge);
+
+		auto *t = new QLabel(st.title, box);
+		t->setStyleSheet(
+			"border: none; background: transparent; font-weight: 700; font-size: 13.5px; color: #F5F7FA;");
+		bl->addWidget(t);
+
+		auto *d = new QLabel(st.desc, box);
+		d->setWordWrap(true);
+		d->setStyleSheet(
+			"border: none; background: transparent; font-size: 12.5px; color: #9BA3B4; line-height: 1.45;");
+		bl->addWidget(d);
+		bl->addStretch(1);
+		stepsRow->addWidget(box, 1);
+	}
+	sl->addLayout(stepsRow);
 	layout->addWidget(stepsCard);
 
-	// Card 2: Legenda de cores (leitura rapida a 2 metros)
-	auto *legendCard = new QFrame(page);
-	legendCard->setObjectName("SectionCard");
-	auto *ll = new QVBoxLayout(legendCard);
-	ll->setContentsMargins(18, 16, 18, 16);
-	ll->setSpacing(8);
+	// Grid 2 colunas inferior
+	auto *grid = new QHBoxLayout();
+	grid->setSpacing(14);
 
-	auto *lblT2 = new QLabel("2. Entendendo cores, Tally e alertas", legendCard);
-	lblT2->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
-	ll->addWidget(lblT2);
+	// Esquerda: Cores, Tally e Switchers / Videochamada
+	auto *leftCard = new QFrame(page);
+	leftCard->setProperty("class", "glassCard");
+	auto *ll = new QVBoxLayout(leftCard);
+	ll->setContentsMargins(20, 18, 20, 18);
+	ll->setSpacing(10);
 
-	auto *lblBody2 = new QLabel(
-		"• <b style='color:#5EE07D;'>● NO AR (verde):</b> pelo menos uma câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
-		"• <b style='color:#5EE07D;'>● VÍDEO PRONTO:</b> celular enviando vídeo ao Bridge, aguardando o switcher abrir/selecionar a fonte NDI.<br/>"
-		"• <b style='color:#F5A623;'>● AGUARDANDO (âmbar):</b> Bridge pronto, esperando a transmissão do celular.<br/>"
-		"• <b style='color:#FF6B77;'>● SEM SINAL (vermelho):</b> transmissão caiu — o <b>placeholder animado</b> entrou no ar automaticamente.<br/><br/>"
-		"• <b>Tally nos cartões e no celular:</b> <b style='color:#FF6B77;'>PROGRAM</b> = no ar (borda vermelha) · "
-		"<b style='color:#5EE07D;'>PREVIEW</b> = próxima câmera (borda verde) · <b>STANDBY</b> = em espera.<br/>"
-		"• <b>Alertas de saúde do celular:</b> <b style='color:#F5A623;'>Âmbar</b> abaixo de 25% de bateria ou ≥ 42 °C · "
-		"<b style='color:#FF6B77;'>Vermelho + notificação</b> abaixo de 12% ou ≥ 45 °C.",
-		legendCard);
-	lblBody2->setWordWrap(true);
-	lblBody2->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
-	ll->addWidget(lblBody2);
-	layout->addWidget(legendCard);
+	auto *lblLeftTitle =
+		new QLabel("Cores, Tally e Compatibilidade", leftCard);
+	lblLeftTitle->setProperty("class", "sectionTitle");
+	ll->addWidget(lblLeftTitle);
 
-	// Card 3: Compatibilidade (Switchers + Videochamada)
-	auto *compatCard = new QFrame(page);
-	compatCard->setObjectName("SectionCard");
-	auto *cl = new QVBoxLayout(compatCard);
-	cl->setContentsMargins(18, 16, 18, 16);
-	cl->setSpacing(8);
+	auto *lblLeftBody = new QLabel(
+		"• <b style='color:#2ECC71;'>● NO AR:</b> câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
+		"• <b style='color:#2ECC71;'>● VÍDEO PRONTO:</b> celular enviando vídeo; falta abrir a fonte NDI no switcher.<br/>"
+		"• <b style='color:#F5A623;'>● AGUARDANDO:</b> Bridge pronto, esperando a transmissão do celular.<br/>"
+		"• <b style='color:#FF453A;'>● SEM SINAL:</b> transmissão caiu — placeholder animado entrou no ar.<br/><br/>"
+		"• <b>Corte / vMix / SMIX:</b> recebem vídeo + áudio via NDI com <b>Tally automático por câmera</b> (porta 8088).<br/>"
+		"• <b>OBS Studio:</b> para usar só o OBS, prefira o plugin <b>CamStream Link</b> (~150 ms) e desligue a câmera no Bridge.<br/>"
+		"• <b>Zoom / Teams / Meet / Discord:</b> use o <b>NDI Webcam</b> (do pacote NDI Tools) e selecione a fonte do Bridge.",
+		leftCard);
+	lblLeftBody->setWordWrap(true);
+	lblLeftBody->setStyleSheet(
+		"color: #9BA3B4; font-size: 12.5px; line-height: 1.55;");
+	ll->addWidget(lblLeftBody);
+	ll->addStretch(1);
+	grid->addWidget(leftCard, 1);
 
-	auto *lblT3 = new QLabel("3. Switchers, OBS e Videochamadas (Zoom / Teams / Meet)",
-				 compatCard);
-	lblT3->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
-	cl->addWidget(lblT3);
+	// Direita: Alertas de saude + Problemas comuns
+	auto *rightCard = new QFrame(page);
+	rightCard->setProperty("class", "glassCard");
+	auto *rl = new QVBoxLayout(rightCard);
+	rl->setContentsMargins(20, 18, 20, 18);
+	rl->setSpacing(10);
 
-	auto *lblBody3 = new QLabel(
-		"• <b>Corte / vMix / SMIX:</b> recebem vídeo e áudio direto via NDI, com <b>Tally automático por câmera</b> "
-		"(API HTTP porta 8088, e Tally nativo via NDI no vMix).<br/>"
-		"• <b>OBS Studio:</b> para usar <b>somente o OBS</b>, prefira o plugin nativo <b>CamStream Link</b> (menor latência, ~150 ms) e desligue a câmera no Bridge. "
-		"Para mandar a mesma câmera para OBS e Corte ao mesmo tempo, conecte pelo Bridge e adicione a fonte NDI nos dois.<br/>"
-		"• <b>Zoom, Microsoft Teams, Google Meet e Discord:</b> abra a ferramenta gratuita <b>NDI Webcam</b> (incluída no pacote NDI Tools) e escolha a fonte do CamStream Bridge — ela aparece imediatamente como webcam profissional nesses programas.",
-		compatCard);
-	lblBody3->setWordWrap(true);
-	lblBody3->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
-	cl->addWidget(lblBody3);
-	layout->addWidget(compatCard);
+	auto *lblRightTitle =
+		new QLabel("Saúde do Celular e Solução de Problemas", rightCard);
+	lblRightTitle->setProperty("class", "sectionTitle");
+	rl->addWidget(lblRightTitle);
 
-	// Card 4: Problemas comuns
-	auto *faqCard = new QFrame(page);
-	faqCard->setObjectName("SectionCard");
-	auto *fl = new QVBoxLayout(faqCard);
-	fl->setContentsMargins(18, 16, 18, 16);
-	fl->setSpacing(8);
+	auto *lblHealth = new QLabel(
+		"• <b style='color:#F5A623;'>Alerta Âmbar:</b> bateria abaixo de 25% ou temperatura ≥ 42 °C.<br/>"
+		"• <b style='color:#FF453A;'>Alerta Vermelho + notificação:</b> bateria abaixo de 12% ou temperatura ≥ 45 °C.<br/><br/>"
+		"• <b>Celular não conecta / disputa com o OBS:</b> o servidor Link do celular aceita 1 cliente por vez. Feche a fonte Link no OBS ou clique em <b>Desligar</b> no cartão.<br/>"
+		"• <b>Aviso \"NDI Runtime not installed\" no Corte:</b> se o NDI Tools já está instalado, feche e reabra o Corte.<br/>"
+		"• <b>Áudio baixo:</b> ajuste o ganho (-12 a +30 dB) no rodapé ou na aba <b>Áudio &amp; NDI</b>.<br/>"
+		"• <b>Suporte técnico:</b> clique em <b>Exportar diagnóstico</b> na barra lateral para gerar o arquivo <b>.zip</b>.",
+		rightCard);
+	lblHealth->setWordWrap(true);
+	lblHealth->setStyleSheet(
+		"color: #9BA3B4; font-size: 12.5px; line-height: 1.55;");
+	rl->addWidget(lblHealth);
+	rl->addStretch(1);
+	grid->addWidget(rightCard, 1);
 
-	auto *lblT4 = new QLabel("4. Solução rápida de problemas comuns", faqCard);
-	lblT4->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
-	fl->addWidget(lblT4);
-
-	auto *lblBody4 = new QLabel(
-		"• <b>Celular não conecta / disputa com o OBS:</b> o servidor Link do celular aceita <b>1 cliente por vez</b> (porta 47812). "
-		"Se o OBS estiver com uma fonte CamStream Link aberta para o mesmo celular, feche-a (ou clique em <b>Desligar</b> no cartão do Bridge para liberar o celular para o OBS).<br/><br/>"
-		"• <b>Fonte NDI não aparece no switcher:</b> confirme que celular e PC estão na mesma rede, que o Firewall do Windows foi liberado na primeira execução e que o <b>NDI Tools</b> está instalado.<br/><br/>"
-		"• <b>Aviso \"NDI Runtime not installed\" no Corte:</b> pode ser falso aviso se o NDI Tools já está instalado — fechar e reabrir o Corte resolve.<br/><br/>"
-		"• <b>Áudio baixo ou estourando:</b> ajuste o controle de <b>Ganho</b> (-12 a +30 dB) na aba <b>Configurações</b> ou use o botão <b>Mudo</b> individual no cartão da câmera.<br/><br/>"
-		"• <b>Precisa de suporte técnico?</b> Clique em <b>Exportar diagnóstico</b> no rodapé para gerar um arquivo <b>.zip</b> pronto com os logs recentes.",
-		faqCard);
-	lblBody4->setWordWrap(true);
-	lblBody4->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
-	fl->addWidget(lblBody4);
-	layout->addWidget(faqCard);
+	layout->addLayout(grid);
 	layout->addStretch(1);
 
 	scroll->setWidget(page);
 	return scroll;
 }
 
-void MainWindow::buildFooter(QVBoxLayout *root)
+void MainWindow::applyGainChange(int db)
 {
-	auto *footer = new QFrame(this);
-	footer->setObjectName("FooterBar");
-	auto *fl = new QHBoxLayout(footer);
-	fl->setContentsMargins(16, 8, 16, 8);
-	fl->setSpacing(12);
+	settings_.audioGainDb = static_cast<float>(db);
+	engine_.setAudioGainDb(settings_.audioGainDb);
 
-	auto *lblVer = new QLabel(
-		QString("CamStream Bridge v%1").arg(kAppVersion), footer);
-	lblVer->setObjectName("MutedLabel");
-	fl->addWidget(lblVer);
-	fl->addStretch(1);
+	if (dockSliderGain_ && dockSliderGain_->value() != db) {
+		QSignalBlocker b(dockSliderGain_);
+		dockSliderGain_->setValue(db);
+	}
+	if (sliderGain_ && sliderGain_->value() != db) {
+		QSignalBlocker b(sliderGain_);
+		sliderGain_->setValue(db);
+	}
+	const QString sign = db >= 0 ? "+" : "";
+	if (dockLblGain_)
+		dockLblGain_->setText(
+			QString("Ganho %1%2 dB").arg(sign).arg(db));
+	if (lblGainValue_)
+		lblGainValue_->setText(
+			QString("Ganho: %1%2 dB").arg(sign).arg(db));
+	persistSettings();
+}
 
-	auto *btnDiag = new QPushButton("Exportar diagnóstico", footer);
-	btnDiag->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-	btnDiag->setCursor(Qt::PointingHandCursor);
-	connect(btnDiag, &QPushButton::clicked, this,
-		&MainWindow::exportDiagnostics);
-	fl->addWidget(btnDiag);
+void MainWindow::applyMuteChange(bool muted)
+{
+	settings_.audioMuted = muted;
+	engine_.setAudioMuted(muted);
 
-	auto *btnAbout = new QPushButton("Sobre / licenças", footer);
-	btnAbout->setObjectName("LinkButton");
-	btnAbout->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-	btnAbout->setCursor(Qt::PointingHandCursor);
-	connect(btnAbout, &QPushButton::clicked, this,
-		&MainWindow::showAboutDialog);
-	fl->addWidget(btnAbout);
+	const QString style =
+		muted ? "background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;"
+		      : "";
+	if (dockBtnMute_) {
+		QSignalBlocker b(dockBtnMute_);
+		dockBtnMute_->setChecked(muted);
+		dockBtnMute_->setText(muted ? "Mutado" : "Mudo");
+		dockBtnMute_->setStyleSheet(style);
+	}
+	if (btnMuteAudio_) {
+		QSignalBlocker b(btnMuteAudio_);
+		btnMuteAudio_->setChecked(muted);
+		btnMuteAudio_->setText(muted ? "Mutado" : "Mudo");
+		btnMuteAudio_->setStyleSheet(style);
+	}
+	persistSettings();
+}
 
-	root->addWidget(footer);
+void MainWindow::addManualCameraDialog()
+{
+	bool ok = false;
+	const QString ip = QInputDialog::getText(
+		this, "Adicionar câmera por IP",
+		"Digite o endereço IP do celular na rede local (ex.: 192.168.1.20):",
+		QLineEdit::Normal, "", &ok);
+	if (!ok)
+		return;
+	const QString clean = ip.trimmed();
+	if (clean.isEmpty())
+		return;
+	engine_.addManualDevice(clean.toStdString(),
+				camstream::protocol::kLinkPort);
 }
 
 void MainWindow::setupSystemTray()
@@ -708,38 +1200,28 @@ void MainWindow::refreshUi()
 	const EngineSnapshot snap = engine_.snapshot();
 	updateOverallStatusBadge(snap);
 	updateCameraCards(snap);
+	updateAudioNdiLists(snap);
+	updateLogsView(snap, false);
 	updateTrayState(snap);
 	checkCriticalNotifications(snap);
 
-	// Medidor de audio na aba Configuracoes (maior pico entre cameras ativas)
-	if (settingsAudioMeter_) {
-		float peakDb = -60.0f;
-		bool anyUnmuted = false;
-		for (const auto &c : snap.cameras) {
-			if (!c.enabled)
-				continue;
-			if (!c.audioMuted) {
-				anyUnmuted = true;
-				if (c.audioDb > peakDb)
-					peakDb = c.audioDb;
-			}
+	// Medidores VU master (Dock + Audio & NDI)
+	float peakDb = -60.0f;
+	bool anyUnmuted = false;
+	for (const auto &c : snap.cameras) {
+		if (!c.enabled)
+			continue;
+		if (!c.audioMuted) {
+			anyUnmuted = true;
+			if (c.audioDb > peakDb)
+				peakDb = c.audioDb;
 		}
-		settingsAudioMeter_->setLevelDb(
-			peakDb, snap.audioMuted || !anyUnmuted);
 	}
-
-	// Atualiza log somente quando ha novas linhas
-	if (logViewer_ && snap.recentLogs.size() != lastLogCount_) {
-		lastLogCount_ = snap.recentLogs.size();
-		QString text;
-		text.reserve(static_cast<int>(lastLogCount_ * 64));
-		for (const auto &line : snap.recentLogs) {
-			text += QString::fromStdString(line);
-			text += '\n';
-		}
-		logViewer_->setPlainText(text);
-		logViewer_->moveCursor(QTextCursor::End);
-	}
+	const bool muted = snap.audioMuted || !anyUnmuted;
+	if (dockVuMeter_)
+		dockVuMeter_->setLevelDb(peakDb, muted);
+	if (masterVuMeter_)
+		masterVuMeter_->setLevelDb(peakDb, muted);
 }
 
 void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
@@ -748,20 +1230,19 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 		snap.activeCameraCount > 1
 			? QString("  •  %1 CÂM").arg(snap.activeCameraCount)
 			: QString();
+	QString statusProp = "aguardando";
 	switch (snap.overallStatus) {
 	case OverallStatus::OnAir:
 		lblGlobalStatus_->setText("● NO AR" + camSuffix);
-		lblGlobalStatus_->setStyleSheet(
-			"background-color: #1E7A3C; color: #5EE07D; "
-			"border: 1px solid #5EE07D; border-radius: 9px; "
-			"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+		lblGlobalStatus_->setToolTip(
+			"Câmera transmitindo e sendo recebida pelo switcher.");
+		statusProp = "no-ar";
 		break;
 	case OverallStatus::NoSignal:
 		lblGlobalStatus_->setText("● SEM SINAL" + camSuffix);
-		lblGlobalStatus_->setStyleSheet(
-			"background-color: #C81E2B; color: #FFFFFF; "
-			"border: 1px solid #FF6B77; border-radius: 9px; "
-			"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+		lblGlobalStatus_->setToolTip(
+			"Transmissão interrompida — placeholder animado no ar.");
+		statusProp = "sem-sinal";
 		break;
 	case OverallStatus::Waiting:
 	default:
@@ -769,10 +1250,7 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 			lblGlobalStatus_->setText("● VÍDEO PRONTO" + camSuffix);
 			lblGlobalStatus_->setToolTip(
 				"Celular transmitindo vídeo para o Bridge. Conecte a fonte NDI no Corte/vMix/OBS.");
-			lblGlobalStatus_->setStyleSheet(
-				"background-color: #1B3B2B; color: #5EE07D; "
-				"border: 1px solid #3C8C5A; border-radius: 9px; "
-				"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+			statusProp = "video-pronto";
 		} else {
 			lblGlobalStatus_->setText(
 				(snap.ndiAvailable ? QString("● AGUARDANDO")
@@ -782,12 +1260,15 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 				snap.ndiAvailable
 					? "Aguardando transmissão do celular."
 					: "NDI Runtime não encontrado no Windows.");
-			lblGlobalStatus_->setStyleSheet(
-				"background-color: #3B2810; color: #F5A623; "
-				"border: 1px solid #F5A623; border-radius: 9px; "
-				"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+			statusProp = snap.ndiAvailable ? "aguardando"
+						       : "sem-sinal";
 		}
 		break;
+	}
+	if (statusProp != lastStatusProp_) {
+		lastStatusProp_ = statusProp;
+		lblGlobalStatus_->setProperty("status", statusProp);
+		repolish(lblGlobalStatus_);
 	}
 }
 
@@ -795,8 +1276,7 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 {
 	if (ndiMissingBanner_)
 		ndiMissingBanner_->setVisible(!snap.ndiAvailable);
-	const bool empty = snap.cameras.empty();
-	emptyStateCard_->setVisible(empty);
+	emptyStateCard_->setVisible(snap.cameras.empty());
 
 	while (cameraCards_.size() < snap.cameras.size()) {
 		auto *card = new CameraCard(this);
@@ -831,7 +1311,6 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 					id.toStdString(),
 					jsonCmd.toStdString());
 			});
-		// Insere antes do stretch final
 		cardsLayout_->insertWidget(
 			static_cast<int>(cameraCards_.size()), card);
 		cameraCards_.push_back(card);
@@ -858,6 +1337,148 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 	}
 	if (settingsChanged)
 		persistSettings();
+}
+
+void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
+{
+	if (!audioChannelsLayout_ || !ndiOutputsLayout_)
+		return;
+
+	QString sig;
+	for (const auto &c : snap.cameras) {
+		sig += QString::fromStdString(c.id) + "|" +
+		       QString::fromStdString(c.name) + "|" +
+		       QString::fromStdString(c.ndiSourceName) + "|" +
+		       QString::number(c.ndiConnections) + "|" +
+		       (c.audioMuted ? "1" : "0") + "|" +
+		       (c.streaming ? "1" : "0") + ";";
+	}
+	if (sig == lastAudioListSig_)
+		return;
+	lastAudioListSig_ = sig;
+
+	auto clearLayout = [](QVBoxLayout *l) {
+		while (QLayoutItem *item = l->takeAt(0)) {
+			if (auto *w = item->widget())
+				w->deleteLater();
+			delete item;
+		}
+	};
+	clearLayout(audioChannelsLayout_);
+	clearLayout(ndiOutputsLayout_);
+
+	if (snap.cameras.empty()) {
+		auto *l1 = new QLabel("Nenhuma câmera conectada no momento.");
+		l1->setObjectName("MutedLabel");
+		audioChannelsLayout_->addWidget(l1);
+
+		auto *l2 = new QLabel("Nenhuma fonte NDI publicada ainda.");
+		l2->setObjectName("MutedLabel");
+		ndiOutputsLayout_->addWidget(l2);
+		return;
+	}
+
+	for (const auto &c : snap.cameras) {
+		const QString camName = QString::fromStdString(c.name);
+		const QString camId = QString::fromStdString(c.id);
+		const QString fullNdi = QString::fromStdString(c.ndiFullName);
+
+		// Linha em Canais por Camera
+		auto *rowA = new QFrame();
+		rowA->setStyleSheet(
+			"QFrame { background-color: rgba(255,255,255,0.03); "
+			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
+		auto *al = new QHBoxLayout(rowA);
+		al->setContentsMargins(12, 8, 12, 8);
+		auto *lblA = new QLabel(
+			QString("<b>%1</b>  <span style='color:#9BA3B4;'>(%2)</span>")
+				.arg(camName,
+				     c.streaming ? "Transmitindo"
+						 : "Em espera"),
+			rowA);
+		lblA->setStyleSheet("border: none; background: transparent;");
+		al->addWidget(lblA, 1);
+
+		auto *btnM = new QPushButton(c.audioMuted ? "Mutado" : "Mudo",
+					     rowA);
+		btnM->setCheckable(true);
+		btnM->setChecked(c.audioMuted);
+		btnM->setCursor(Qt::PointingHandCursor);
+		if (c.audioMuted) {
+			btnM->setStyleSheet(
+				"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
+		}
+		connect(btnM, &QPushButton::toggled, this,
+			[this, camId](bool m) {
+				settings_.cameraMuted.insert(camId, m);
+				engine_.setCameraAudioMuted(
+					camId.toStdString(), m);
+				persistSettings();
+			});
+		al->addWidget(btnM);
+		audioChannelsLayout_->addWidget(rowA);
+
+		// Linha em Saidas NDI Ativas
+		auto *rowN = new QFrame();
+		rowN->setStyleSheet(
+			"QFrame { background-color: rgba(255,255,255,0.03); "
+			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
+		auto *nl = new QHBoxLayout(rowN);
+		nl->setContentsMargins(12, 8, 12, 8);
+		const QString connText =
+			c.ndiConnections == 0
+				? "nenhum programa recebendo"
+				: (c.ndiConnections == 1
+					   ? "1 programa recebendo"
+					   : QString("%1 programas recebendo")
+						     .arg(c.ndiConnections));
+		auto *lblN = new QLabel(
+			QString("<b>%1</b><br/><span style='color:#9BA3B4; font-size:11.5px;'>%2</span>")
+				.arg(fullNdi, connText),
+			rowN);
+		lblN->setStyleSheet("border: none; background: transparent;");
+		nl->addWidget(lblN, 1);
+
+		auto *btnCopy = new QPushButton("Copiar", rowN);
+		btnCopy->setProperty("class", "btnSecondary");
+		btnCopy->setCursor(Qt::PointingHandCursor);
+		connect(btnCopy, &QPushButton::clicked, this, [fullNdi] {
+			QApplication::clipboard()->setText(fullNdi);
+		});
+		nl->addWidget(btnCopy);
+		ndiOutputsLayout_->addWidget(rowN);
+	}
+}
+
+void MainWindow::updateLogsView(const EngineSnapshot &snap, bool forceRefresh)
+{
+	if (!logViewer_)
+		return;
+	if (!forceRefresh) {
+		if (snap.recentLogs.size() == lastLogCount_)
+			return;
+		lastLogCount_ = snap.recentLogs.size();
+		cachedLogs_ = snap.recentLogs;
+		if (clearedLogOffset_ > cachedLogs_.size())
+			clearedLogOffset_ = 0;
+	}
+
+	const QString query =
+		editLogSearch_ ? editLogSearch_->text().trimmed().toLower()
+			       : QString();
+	QString text;
+	text.reserve(static_cast<int>(cachedLogs_.size() * 64));
+	for (std::size_t i = clearedLogOffset_; i < cachedLogs_.size(); ++i) {
+		const QString line = QString::fromStdString(cachedLogs_[i]);
+		if (!matchesLogCategory(line, logFilterIndex_))
+			continue;
+		if (!query.isEmpty() && !line.toLower().contains(query))
+			continue;
+		text += line;
+		text += '\n';
+	}
+	logViewer_->setPlainText(text);
+	logViewer_->moveCursor(QTextCursor::End);
 }
 
 void MainWindow::updateTrayState(const EngineSnapshot &snap)
@@ -964,8 +1585,9 @@ void MainWindow::exportDiagnostics()
 		return;
 
 	if (!engine_.exportDiagnosticZip(path.toStdString())) {
-		QMessageBox::warning(this, "Erro ao exportar",
-				     "Não foi possível gravar o arquivo ZIP de diagnóstico.");
+		QMessageBox::warning(
+			this, "Erro ao exportar",
+			"Não foi possível gravar o arquivo ZIP de diagnóstico.");
 		return;
 	}
 	QMessageBox::information(this, "Diagnóstico exportado",

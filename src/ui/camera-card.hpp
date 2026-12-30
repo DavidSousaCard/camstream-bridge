@@ -1,29 +1,15 @@
-/* CamStream Bridge — cartao de camera (multicamera independente). */
+/* CamStream Bridge — cartao Liquid Glass Broadcast por camera. */
 #pragma once
 
 #include "../engine/bridge-engine.hpp"
+#include "segmented-vu-meter.hpp"
 
 #include <QFrame>
 #include <QLabel>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QWidget>
 
 namespace bridge::ui {
-
-class MiniAudioMeter : public QWidget {
-	Q_OBJECT
-public:
-	explicit MiniAudioMeter(QWidget *parent = nullptr);
-	void setLevelDb(float db, bool muted);
-
-protected:
-	void paintEvent(QPaintEvent *event) override;
-
-private:
-	float levelDb_ = -60.0f;
-	bool muted_ = false;
-};
 
 class CameraCard : public QFrame {
 	Q_OBJECT
@@ -47,6 +33,8 @@ signals:
 private:
 	void copyNdiName();
 	void promptRenameNdi();
+	void setDynamicProperty(QWidget *w, const char *prop,
+				const QString &val);
 
 	std::string deviceId_;
 	QString lastNdiSourceName_;
@@ -55,7 +43,9 @@ private:
 	bool lastCameraMuted_ = false;
 	bool lastBlackout_ = false;
 	bool lastPhoneStreaming_ = false;
-	int lastCardBorderState_ = -1;
+	QString lastTallyProp_;
+	QString lastBadgeType_;
+	QString lastHealthAlert_;
 	std::uint64_t lastThumbSeq_ = 0;
 
 	QLabel *lblThumb_ = nullptr;
@@ -63,12 +53,13 @@ private:
 	QPushButton *btnRename_ = nullptr;
 	QLabel *lblPlaceholderBadge_ = nullptr;
 	QLabel *lblTallyBadge_ = nullptr;
-	QLabel *lblTechLine_ = nullptr;
+	QLabel *lblResFpsTag_ = nullptr;
+	QLabel *lblReceiversTag_ = nullptr;
+	QLabel *lblHealthTag_ = nullptr;
+	QLabel *lblLatencyTag_ = nullptr;
 	QLabel *lblAudioDb_ = nullptr;
-	MiniAudioMeter *audioMeter_ = nullptr;
+	SegmentedVuMeter *audioMeter_ = nullptr;
 	QPushButton *btnMuteCam_ = nullptr;
-	QProgressBar *barBattery_ = nullptr;
-	QLabel *lblHealthText_ = nullptr;
 	QLabel *lblNdiName_ = nullptr;
 	QPushButton *btnCopyNdi_ = nullptr;
 	QPushButton *btnProgram_ = nullptr;

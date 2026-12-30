@@ -1,12 +1,14 @@
-/* CamStream Bridge — janela principal Qt6 + bandeja do sistema (Fase 1). */
+/* CamStream Bridge — janela principal Qt6 + bandeja do sistema (v2.0.0 Liquid Glass). */
 #pragma once
 
 #include "../engine/bridge-engine.hpp"
 #include "app-settings.hpp"
 #include "camera-card.hpp"
+#include "segmented-vu-meter.hpp"
 #include "theme.hpp"
+#include "toggle-switch.hpp"
 
-#include <QCheckBox>
+#include <QButtonGroup>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -15,8 +17,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QSystemTrayIcon>
-#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <string>
@@ -40,16 +42,25 @@ protected:
 	void closeEvent(QCloseEvent *event) override;
 
 private:
-	void buildHeader(QVBoxLayout *root);
-	QWidget *buildCamerasTab();
-	QWidget *buildSettingsTab();
-	QWidget *buildGuideTab();
-	void buildFooter(QVBoxLayout *root);
+	QWidget *buildSidebar(QWidget *parent);
+	QWidget *buildHeader(QWidget *parent);
+	QWidget *buildCamerasPage();
+	QWidget *buildAudioNdiPage();
+	QWidget *buildSettingsPage();
+	QWidget *buildLogsPage();
+	QWidget *buildGuidePage();
 	void setupSystemTray();
+
+	void switchPage(int index);
+	void applyGainChange(int db);
+	void applyMuteChange(bool muted);
+	void addManualCameraDialog();
 
 	void refreshUi();
 	void updateOverallStatusBadge(const EngineSnapshot &snap);
 	void updateCameraCards(const EngineSnapshot &snap);
+	void updateAudioNdiLists(const EngineSnapshot &snap);
+	void updateLogsView(const EngineSnapshot &snap, bool forceRefresh);
 	void updateTrayState(const EngineSnapshot &snap);
 	void checkCriticalNotifications(const EngineSnapshot &snap);
 	void exportDiagnostics();
@@ -71,32 +82,53 @@ private:
 	TrayIndicator lastTrayIndicator_ = TrayIndicator::Gray;
 	std::unordered_map<std::string, CameraAlertState> alertStates_;
 	std::size_t lastLogCount_ = 0;
+	std::size_t clearedLogOffset_ = 0;
+	QString lastStatusProp_;
+	QString lastAudioListSig_;
+	QString lastNdiListSig_;
+	int logFilterIndex_ = 0;
 
-	// Cabecalho
+	// Navegacao e cabecalho
+	QButtonGroup *navGroup_ = nullptr;
+	QLabel *lblScreenTitle_ = nullptr;
+	QLabel *lblScreenSubtitle_ = nullptr;
 	QLabel *lblGlobalStatus_ = nullptr;
+	QStackedWidget *stack_ = nullptr;
 
-	// Abas
-	QTabWidget *tabs_ = nullptr;
-
-	// Aba Cameras
+	// Pagina 0: Cameras + Bottom Dock
 	QWidget *ndiMissingBanner_ = nullptr;
 	QWidget *emptyStateCard_ = nullptr;
 	QVBoxLayout *cardsLayout_ = nullptr;
 	std::vector<CameraCard *> cameraCards_;
+	QSlider *dockSliderGain_ = nullptr;
+	QLabel *dockLblGain_ = nullptr;
+	SegmentedVuMeter *dockVuMeter_ = nullptr;
+	QPushButton *dockBtnMute_ = nullptr;
+	QLabel *dockLblTallyMode_ = nullptr;
 
-	// Aba Configuracoes
+	// Pagina 1: Audio & NDI
 	QSlider *sliderGain_ = nullptr;
 	QLabel *lblGainValue_ = nullptr;
-	MiniAudioMeter *settingsAudioMeter_ = nullptr;
+	SegmentedVuMeter *masterVuMeter_ = nullptr;
 	QPushButton *btnMuteAudio_ = nullptr;
+	QVBoxLayout *audioChannelsLayout_ = nullptr;
+	QVBoxLayout *ndiOutputsLayout_ = nullptr;
+
+	// Pagina 2: Configuracoes
 	QComboBox *comboTallyMode_ = nullptr;
 	QLineEdit *editNdiName_ = nullptr;
 	QPushButton *btnApplyNdiName_ = nullptr;
-	QCheckBox *chkMinimizeToTray_ = nullptr;
-	QCheckBox *chkStartWithSystem_ = nullptr;
-	QCheckBox *chkAutoReconnect_ = nullptr;
+	ToggleSwitch *swMinimizeToTray_ = nullptr;
+	ToggleSwitch *swAutoReconnect_ = nullptr;
+	ToggleSwitch *swPreviewThumb_ = nullptr;
+	ToggleSwitch *swStartWithSystem_ = nullptr;
 	QLineEdit *editLogsDir_ = nullptr;
+
+	// Pagina 3: Logs de Sistema
+	QButtonGroup *logFilterGroup_ = nullptr;
+	QLineEdit *editLogSearch_ = nullptr;
 	QPlainTextEdit *logViewer_ = nullptr;
+	std::vector<std::string> cachedLogs_;
 
 	// Bandeja
 	QSystemTrayIcon *trayIcon_ = nullptr;
