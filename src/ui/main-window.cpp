@@ -275,7 +275,7 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 
 	const QStringList navLabels = {
 		"  Câmeras",
-		"  Áudio & NDI",
+		"  Áudio & Saídas",
 		"  Configurações",
 		"  Logs de Sistema",
 		"  Guia rápido",
@@ -368,9 +368,9 @@ void MainWindow::switchPage(int index)
 			"Celular → Corte / vMix / SMIX / OBS (NDI)");
 		break;
 	case 1:
-		lblScreenTitle_->setText("Áudio & NDI");
+		lblScreenTitle_->setText("Áudio & Saídas");
 		lblScreenSubtitle_->setText(
-			"Ganho master, medidor ao vivo e fontes NDI publicadas");
+			"Ganho master, fontes NDI ativas e saída SRT (MPEG-TS sem re-encode)");
 		break;
 	case 2:
 		lblScreenTitle_->setText("Configurações");
@@ -692,6 +692,107 @@ QWidget *MainWindow::buildAudioNdiPage()
 	grid->addWidget(ndiCard, 1);
 
 	layout->addLayout(grid);
+
+	// Card Saida SRT (MPEG-TS sem re-encode, paralela ao NDI)
+	auto *srtCard = new QFrame(page);
+	srtCard->setProperty("class", "glassCard");
+	auto *srl = new QVBoxLayout(srtCard);
+	srl->setContentsMargins(20, 18, 20, 18);
+	srl->setSpacing(12);
+
+	auto *srtTopRow = new QHBoxLayout();
+	srtTopRow->setSpacing(12);
+	auto *lblSrtTitle =
+		new QLabel("Saída SRT (MPEG-TS sem re-encode)", srtCard);
+	lblSrtTitle->setProperty("class", "sectionTitle");
+	srtTopRow->addWidget(lblSrtTitle);
+
+	lblSrtStatus_ = new QLabel("● DESLIGADA", srtCard);
+	lblSrtStatus_->setProperty("class", "telemetryTag");
+	srtTopRow->addWidget(lblSrtStatus_);
+	srtTopRow->addStretch(1);
+
+	auto *lblSrtToggle = new QLabel("Ativar SRT", srtCard);
+	lblSrtToggle->setStyleSheet("font-weight: 700; color: #F5F7FA;");
+	srtTopRow->addWidget(lblSrtToggle);
+	swSrtEnabled_ = new ToggleSwitch(srtCard);
+	swSrtEnabled_->setChecked(settings_.srtEnabled);
+	connect(swSrtEnabled_, &ToggleSwitch::toggled, this,
+		[this](bool) { applySrtSettings(); });
+	srtTopRow->addWidget(swSrtEnabled_);
+	srl->addLayout(srtTopRow);
+
+	auto *srtCfgRow = new QHBoxLayout();
+	srtCfgRow->setSpacing(10);
+
+	comboSrtMode_ = new QComboBox(srtCard);
+	comboSrtMode_->addItem("Listener (aguardar OBS / vMix / Corte)",
+			       "listener");
+	comboSrtMode_->addItem("Caller (enviar para servidor)", "caller");
+	comboSrtMode_->setCurrentIndex(settings_.srtMode == "caller" ? 1 : 0);
+	srtCfgRow->addWidget(comboSrtMode_, 2);
+
+	editSrtHost_ = new QLineEdit(settings_.srtHost, srtCard);
+	editSrtHost_->setPlaceholderText("IP/Host destino (Caller)");
+	editSrtHost_->setEnabled(settings_.srtMode == "caller");
+	srtCfgRow->addWidget(editSrtHost_, 2);
+
+	connect(comboSrtMode_, &QComboBox::currentIndexChanged, this,
+		[this](int idx) {
+			if (editSrtHost_)
+				editSrtHost_->setEnabled(idx == 1);
+		});
+
+	spinSrtPort_ = new QSpinBox(srtCard);
+	spinSrtPort_->setRange(1024, 65535);
+	spinSrtPort_->setValue(settings_.srtPort);
+	spinSrtPort_->setPrefix("Porta: ");
+	srtCfgRow->addWidget(spinSrtPort_);
+
+	spinSrtLatency_ = new QSpinBox(srtCard);
+	spinSrtLatency_->setRange(20, 2000);
+	spinSrtLatency_->setSingleStep(10);
+	spinSrtLatency_->setValue(settings_.srtLatencyMs);
+	spinSrtLatency_->setSuffix(" ms");
+	srtCfgRow->addWidget(spinSrtLatency_);
+
+	auto *btnApplySrt = new QPushButton("Aplicar", srtCard);
+	btnApplySrt->setProperty("class", "btnPrimary");
+	btnApplySrt->setCursor(Qt::PointingHandCursor);
+	connect(btnApplySrt, &QPushButton::clicked, this,
+		&MainWindow::applySrtSettings);
+	srtCfgRow->addWidget(btnApplySrt);
+	srl->addLayout(srtCfgRow);
+
+	auto *srtUrlRow = new QHBoxLayout();
+	srtUrlRow->setSpacing(10);
+	auto *lblUrl = new QLabel("URL SRT:", srtCard);
+	lblUrl->setStyleSheet("color: #9BA3B4; font-weight: 700;");
+	srtUrlRow->addWidget(lblUrl);
+
+	srt::Config initSrtCfg;
+	initSrtCfg.enabled = settings_.srtEnabled;
+	initSrtCfg.mode = settings_.srtMode.toStdString();
+	initSrtCfg.host = settings_.srtHost.toStdString();
+	initSrtCfg.port = static_cast<std::uint16_t>(settings_.srtPort);
+	initSrtCfg.latencyMs = settings_.srtLatencyMs;
+	editSrtUrl_ = new QLineEdit(
+		QString::fromStdString(srt::Output::buildUrl(initSrtCfg, true)),
+		srtCard);
+	editSrtUrl_->setReadOnly(true);
+	srtUrlRow->addWidget(editSrtUrl_, 1);
+
+	auto *btnCopySrt = new QPushButton("Copiar URL", srtCard);
+	btnCopySrt->setProperty("class", "btnSecondary");
+	btnCopySrt->setCursor(Qt::PointingHandCursor);
+	connect(btnCopySrt, &QPushButton::clicked, this, [this] {
+		if (editSrtUrl_)
+			QApplication::clipboard()->setText(editSrtUrl_->text());
+	});
+	srtUrlRow->addWidget(btnCopySrt);
+	srl->addLayout(srtUrlRow);
+
+	layout->addWidget(srtCard);
 	layout->addStretch(1);
 
 	scroll->setWidget(page);
@@ -1107,6 +1208,7 @@ QWidget *MainWindow::buildGuidePage()
 	grid->addWidget(rightCard, 1);
 
 	layout->addLayout(grid);
+
 	layout->addStretch(1);
 
 	scroll->setWidget(page);
@@ -1156,6 +1258,34 @@ void MainWindow::applyMuteChange(bool muted)
 		btnMuteAudio_->setText(muted ? "Mutado" : "Mudo");
 		btnMuteAudio_->setStyleSheet(style);
 	}
+	persistSettings();
+}
+
+void MainWindow::applySrtSettings()
+{
+	if (!swSrtEnabled_ || !comboSrtMode_ || !editSrtHost_ ||
+	    !spinSrtPort_ || !spinSrtLatency_)
+		return;
+	settings_.srtEnabled = swSrtEnabled_->isChecked();
+	settings_.srtMode = comboSrtMode_->currentData().toString();
+	settings_.srtHost = editSrtHost_->text().trimmed().isEmpty()
+				    ? QString("127.0.0.1")
+				    : editSrtHost_->text().trimmed();
+	settings_.srtPort = spinSrtPort_->value();
+	settings_.srtLatencyMs = spinSrtLatency_->value();
+
+	srt::Config cfg;
+	cfg.enabled = settings_.srtEnabled;
+	cfg.mode = settings_.srtMode.toStdString();
+	cfg.host = settings_.srtHost.toStdString();
+	cfg.port = static_cast<std::uint16_t>(settings_.srtPort);
+	cfg.latencyMs = settings_.srtLatencyMs;
+
+	if (editSrtUrl_) {
+		editSrtUrl_->setText(QString::fromStdString(
+			srt::Output::buildUrl(cfg, true)));
+	}
+	engine_.setSrtConfig(cfg);
 	persistSettings();
 }
 
@@ -1271,6 +1401,41 @@ void MainWindow::refreshUi()
 			} else {
 				it->second.lblDb->setText("— dB");
 			}
+		}
+	}
+
+	// Atualiza status da saida SRT
+	if (lblSrtStatus_) {
+		const auto &st = snap.srtStatus;
+		switch (st.state) {
+		case srt::State::Disabled:
+			lblSrtStatus_->setText("● DESLIGADA");
+			lblSrtStatus_->setStyleSheet("");
+			break;
+		case srt::State::Listening:
+			lblSrtStatus_->setText("● AGUARDANDO RECEPTOR");
+			lblSrtStatus_->setStyleSheet(
+				"color: #F5A623; border-color: rgba(245,166,35,0.45);");
+			break;
+		case srt::State::Connecting:
+			lblSrtStatus_->setText("● CONECTANDO...");
+			lblSrtStatus_->setStyleSheet(
+				"color: #F5A623; border-color: rgba(245,166,35,0.45);");
+			break;
+		case srt::State::Streaming:
+			lblSrtStatus_->setText(
+				QString("● TRANSMITINDO (%1 pcts)")
+					.arg(st.videoPackets));
+			lblSrtStatus_->setStyleSheet(
+				"color: #2ECC71; border-color: rgba(46,204,113,0.50);");
+			break;
+		case srt::State::Error:
+			lblSrtStatus_->setText("● ERRO SRT");
+			lblSrtStatus_->setToolTip(
+				QString::fromStdString(st.lastError));
+			lblSrtStatus_->setStyleSheet(
+				"color: #FF453A; border-color: rgba(255,69,58,0.50);");
+			break;
 		}
 	}
 }

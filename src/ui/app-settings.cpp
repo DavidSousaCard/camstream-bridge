@@ -76,6 +76,17 @@ BridgeSettings AppSettingsStore::load()
 	s.preferredDeviceName =
 		ini.value("connection/preferred_device", "").toString().trimmed();
 
+	s.srtEnabled = ini.value("srt/enabled", false).toBool();
+	const QString srtMode =
+		ini.value("srt/mode", "listener").toString().toLower();
+	s.srtMode = (srtMode == "caller") ? "caller" : "listener";
+	const QString srtHost =
+		ini.value("srt/host", "127.0.0.1").toString().trimmed();
+	s.srtHost = srtHost.isEmpty() ? QString("127.0.0.1") : srtHost;
+	s.srtPort = std::clamp(ini.value("srt/port", 9000).toInt(), 1024, 65535);
+	s.srtLatencyMs =
+		std::clamp(ini.value("srt/latency_ms", 120).toInt(), 20, 2000);
+
 	const int camCount = ini.beginReadArray("cameras");
 	for (int i = 0; i < camCount; ++i) {
 		ini.setArrayIndex(i);
@@ -112,6 +123,13 @@ void AppSettingsStore::save(const BridgeSettings &s)
 	ini.setValue("ui/show_preview_thumbnails", s.showPreviewThumbnails);
 	ini.setValue("connection/auto_reconnect", s.autoReconnect);
 	ini.setValue("connection/preferred_device", s.preferredDeviceName.trimmed());
+	ini.setValue("srt/enabled", s.srtEnabled);
+	ini.setValue("srt/mode", s.srtMode == "caller" ? "caller" : "listener");
+	ini.setValue("srt/host",
+		     s.srtHost.trimmed().isEmpty() ? QString("127.0.0.1")
+						   : s.srtHost.trimmed());
+	ini.setValue("srt/port", std::clamp(s.srtPort, 1024, 65535));
+	ini.setValue("srt/latency_ms", std::clamp(s.srtLatencyMs, 20, 2000));
 
 	QSet<QString> allIds;
 	for (auto it = s.cameraNdiNames.cbegin(); it != s.cameraNdiNames.cend();

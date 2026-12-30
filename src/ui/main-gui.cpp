@@ -98,6 +98,11 @@ int main(int argc, char **argv)
 	engOpt.audioMuted = saved.audioMuted;
 	engOpt.autoReconnect = saved.autoReconnect;
 	engOpt.showPreviewThumbnails = saved.showPreviewThumbnails;
+	engOpt.srt.enabled = saved.srtEnabled;
+	engOpt.srt.mode = saved.srtMode.toStdString();
+	engOpt.srt.host = saved.srtHost.toStdString();
+	engOpt.srt.port = static_cast<std::uint16_t>(saved.srtPort);
+	engOpt.srt.latencyMs = saved.srtLatencyMs;
 	engOpt.logDir = logsDir.toStdString();
 	engOpt.enableNdi = !parser.isSet(optNoNdi);
 	for (auto it = saved.cameraNdiNames.cbegin();

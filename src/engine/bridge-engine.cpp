@@ -290,6 +290,9 @@ void BridgeEngine::start(const EngineOptions &options)
 #endif
 
 	workerThread_ = std::thread(&BridgeEngine::workerLoop, this);
+	srt_ = std::make_unique<srt::Output>(
+		[this](const std::string &m) { appendLog(m); });
+	srt_->configure(options_.srt);
 }
 
 void BridgeEngine::stop()
@@ -298,6 +301,10 @@ void BridgeEngine::stop()
 		return;
 	if (workerThread_.joinable())
 		workerThread_.join();
+	if (srt_) {
+		srt_->stop();
+		srt_.reset();
+	}
 
 	std::vector<std::shared_ptr<CameraSession>> copy;
 	{
@@ -594,12 +601,17 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 				1);
 #endif
 	};
-	s->linkCb.onVideoConfig = [weak](const std::vector<std::uint8_t> &cfg,
-					 std::uint64_t,
-					 camstream::protocol::CodecId codec) {
+	s->linkCb.onVideoConfig = [this, weak](const std::vector<std::uint8_t> &cfg,
+					       std::uint64_t,
+					       camstream::protocol::CodecId codec) {
 		auto sp = weak.lock();
 		if (!sp)
 			return;
+		if (srt_) {
+			std::lock_guard<std::mutex> slk(sessionsMutex_);
+			if (!sessions_.empty() && sessions_.front() == sp)
+				srt_->setVideoConfig(cfg, static_cast<int>(codec));
+		}
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
 		const long long lastMs = sp->lastFrameMs.load();
 		if (lastMs > 0 && nowSteadyMs() - lastMs > 800) {
@@ -610,10 +622,16 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 	};
 	s->linkCb.onVideoFrame = [this, weak](const std::vector<std::uint8_t> &frame,
 					      std::uint64_t ptsUs, bool keyframe,
-					      camstream::protocol::CodecId) {
+					      camstream::protocol::CodecId codec) {
 		auto sp = weak.lock();
 		if (!sp)
 			return;
+		if (srt_) {
+			std::lock_guard<std::mutex> slk(sessionsMutex_);
+			if (!sessions_.empty() && sessions_.front() == sp)
+				srt_->pushVideo(frame, ptsUs, keyframe,
+						static_cast<int>(codec));
+		}
 		sp->videoFrames++;
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
 		sp->video.decode(
@@ -729,7 +747,7 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		}
 	};
 	s->linkCb.onAudioFrame = [this, weak](const std::vector<std::uint8_t> &packet,
-					      std::uint64_t,
+					      std::uint64_t ptsUs,
 					      camstream::protocol::CodecId codec) {
 		auto sp = weak.lock();
 		if (!sp)
@@ -743,6 +761,11 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 					  "), descartando");
 			}
 			return;
+		}
+		if (srt_) {
+			std::lock_guard<std::mutex> slk(sessionsMutex_);
+			if (!sessions_.empty() && sessions_.front() == sp)
+				srt_->pushAudio(packet, ptsUs);
 		}
 		sp->audioPackets++;
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
@@ -1036,6 +1059,13 @@ void BridgeEngine::setAutoReconnect(bool enabled)
 void BridgeEngine::setShowPreviewThumbnails(bool enabled)
 {
 	showPreviewThumbnails_.store(enabled);
+}
+
+void BridgeEngine::setSrtConfig(const srt::Config &cfg)
+{
+	options_.srt = cfg;
+	if (srt_)
+		srt_->configure(cfg);
 }
 
 void BridgeEngine::setNdiSourceName(const std::string &name)
@@ -1374,6 +1404,8 @@ EngineSnapshot BridgeEngine::snapshot() const
 	snap.audioGainDb = audioGainDb_.load();
 	snap.audioMuted = audioMuted_.load();
 	snap.autoReconnect = autoReconnect_.load();
+	snap.showPreviewThumbnails = showPreviewThumbnails_.load();
+	snap.srtStatus = srt_ ? srt_->status() : srt::Status{};
 	{
 		std::lock_guard<std::mutex> lock(stateMutex_);
 		snap.computerName = computerName_;

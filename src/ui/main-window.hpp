@@ -17,6 +17,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -55,6 +56,7 @@ private:
 	void switchPage(int index);
 	void applyGainChange(int db);
 	void applyMuteChange(bool muted);
+	void applySrtSettings();
 	void addManualCameraDialog();
 
 	void refreshUi();
@@ -120,6 +122,13 @@ private:
 	QVBoxLayout *audioChannelsLayout_ = nullptr;
 	QVBoxLayout *ndiOutputsLayout_ = nullptr;
 	std::unordered_map<std::string, AudioChannelRow> audioChannelRows_;
+	ToggleSwitch *swSrtEnabled_ = nullptr;
+	QLabel *lblSrtStatus_ = nullptr;
+	QComboBox *comboSrtMode_ = nullptr;
+	QLineEdit *editSrtHost_ = nullptr;
+	QSpinBox *spinSrtPort_ = nullptr;
+	QSpinBox *spinSrtLatency_ = nullptr;
+	QLineEdit *editSrtUrl_ = nullptr;
 
 	// Pagina 2: Configuracoes
 	QComboBox *comboTallyMode_ = nullptr;

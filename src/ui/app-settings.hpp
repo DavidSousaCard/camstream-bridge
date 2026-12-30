@@ -18,6 +18,12 @@ struct BridgeSettings {
 	bool autoReconnect = true;
 	bool showPreviewThumbnails = true;
 	QString preferredDeviceName;
+	// Saida SRT (MPEG-TS sem re-encode)
+	bool srtEnabled = false;
+	QString srtMode = "listener"; // "listener" ou "caller"
+	QString srtHost = "127.0.0.1";
+	int srtPort = 9000;
+	int srtLatencyMs = 120;
 	// Overrides por camera (chave = deviceId)
 	QMap<QString, QString> cameraNdiNames;
 	QMap<QString, bool> cameraMuted;

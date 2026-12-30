@@ -12,6 +12,7 @@
 
 #include "../media/audio-decoder.hpp"
 #include "../media/video-decoder.hpp"
+#include "../outputs/srt/srt-output.hpp"
 #include "corte-tally.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../outputs/ndi/ndi-output.hpp"
@@ -114,6 +115,7 @@ struct EngineSnapshot {
 	bool autoReconnect = true;
 	bool showPreviewThumbnails = true;
 	std::string logDir;
+	srt::Status srtStatus;
 	std::vector<CameraSnapshot> cameras;
 	std::vector<std::string> recentLogs;
 };
@@ -129,6 +131,7 @@ struct EngineOptions {
 	bool audioMuted = false;
 	bool autoReconnect = true;
 	bool showPreviewThumbnails = true;
+	srt::Config srt;
 	std::string logDir;
 	// Overrides persistidos por deviceId (Fase 3 multicamera)
 	std::map<std::string, std::string> cameraNdiNames;
@@ -210,6 +213,7 @@ public:
 	void setAudioMuted(bool muted);
 	void setAutoReconnect(bool enabled);
 	void setShowPreviewThumbnails(bool enabled);
+	void setSrtConfig(const srt::Config &cfg);
 	void setNdiSourceName(const std::string &name);
 	void selectDeviceById(const std::string &deviceId);
 	void addManualDevice(const std::string &ip, std::uint16_t port);
@@ -276,6 +280,7 @@ private:
 	std::atomic<float> audioGainDb_{18.0f};
 	std::atomic<bool> audioMuted_{false};
 	std::atomic<int> tallyMode_{static_cast<int>(TallyMode::Auto)};
+	std::unique_ptr<srt::Output> srt_;
 };
 
 } // namespace bridge

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(camstream-bridge VERSION 2.0.1 LANGUAGES CXX)
+project(camstream-bridge VERSION 2.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -21,6 +21,7 @@ set(FFMPEG_DIR "$ENV{FFMPEG_DIR}" CACHE PATH "Prefixo FFmpeg LGPL")
 find_path(AVCODEC_INCLUDE libavcodec/avcodec.h
   HINTS "${FFMPEG_DIR}/include" /usr/include)
 find_library(AVCODEC_LIB avcodec HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
+find_library(AVFORMAT_LIB avformat HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
 find_library(AVUTIL_LIB avutil HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
 find_library(SWRESAMPLE_LIB swresample HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/bin")
 
@@ -54,10 +55,19 @@ if(CAMSTREAM_ENABLE_NDI)
   endif()
 endif()
 
+add_library(bridge-output-srt src/outputs/srt/srt-output.cpp)
+target_include_directories(bridge-output-srt PUBLIC include src)
+target_link_libraries(bridge-output-srt PUBLIC bridge-media)
+if(AVCODEC_INCLUDE AND AVFORMAT_LIB AND AVCODEC_LIB AND AVUTIL_LIB)
+  message(STATUS "FFmpeg avformat encontrado (SRT habilitado): ${AVFORMAT_LIB}")
+  target_compile_definitions(bridge-output-srt PUBLIC CAMSTREAM_HAVE_FFMPEG_AVFORMAT)
+  target_link_libraries(bridge-output-srt PUBLIC "${AVFORMAT_LIB}")
+endif()
+
 # Motor headless reutilizavel pela GUI Qt6 (zero dependencia Qt).
 add_library(bridge-engine src/engine/bridge-engine.cpp)
 target_include_directories(bridge-engine PUBLIC include src)
-target_link_libraries(bridge-engine PUBLIC bridge-media)
+target_link_libraries(bridge-engine PUBLIC bridge-media bridge-output-srt)
 if(CAMSTREAM_ENABLE_NDI)
   target_compile_definitions(bridge-engine PUBLIC CAMSTREAM_ENABLE_NDI)
   target_link_libraries(bridge-engine PUBLIC bridge-output-ndi)
