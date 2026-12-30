@@ -118,7 +118,6 @@ int main(int argc, char **argv)
 	std::mutex mediaMutex; // decode serializado (1 camera)
 	std::atomic<bool> decodePaused{false}; // sem consumidor NDI
 	std::atomic<long long> lastFrameMs{0};
-	std::atomic<long> lastFrameMs{0};
 
 #ifdef CAMSTREAM_ENABLE_NDI
 	bridge::ndi::Output ndi;
