@@ -34,7 +34,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
 OutputBaseFilename=CamStream-Setup-{#MyAppVersion}
-Compression=lzma2/max
+Compression=zip
 SolidCompression=no
 WizardStyle=modern
 CloseApplications=yes
@@ -55,7 +55,6 @@ Name: "bridge"; Description: "CamStream Bridge — cliente para vMix, Corte e ou
 
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho do CamStream Bridge na area de trabalho"; Components: bridge; Flags: unchecked
-Name: "startup"; Description: "Iniciar o CamStream Bridge com o Windows"; Components: bridge; Flags: unchecked
 
 [Files]
 ; Bridge: pasta do programa
@@ -70,7 +69,6 @@ Source: "{#PayloadDir}\link\data\*"; DestDir: "{commonappdata}\obs-studio\plugin
 [Icons]
 Name: "{group}\CamStream Bridge"; Filename: "{app}\Bridge\camstream-bridge.exe"; Components: bridge
 Name: "{autodesktop}\CamStream Bridge"; Filename: "{app}\Bridge\camstream-bridge.exe"; Tasks: desktopicon; Components: bridge
-Name: "{commonstartup}\CamStream Bridge"; Filename: "{app}\Bridge\camstream-bridge.exe"; Tasks: startup; Components: bridge
 
 [Run]
 Filename: "{app}\Bridge\camstream-bridge.exe"; Description: "Abrir o CamStream Bridge agora"; Flags: nowait postinstall skipifsilent unchecked; Components: bridge

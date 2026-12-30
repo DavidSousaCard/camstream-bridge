@@ -1,0 +1,27 @@
+CAMSTREAM — PACOTE PORTATIL WINDOWS (x64)
+Duo Midia & Apps
+==========================================
+
+Conteudo deste pacote:
+  Bridge\      -> camstream-bridge.exe + DLLs LGPL do FFmpeg
+  OBS-Plugin\  -> camstream-link.dll + pasta data\
+  LICENCA.txt  -> Termos de licenca
+
+COMO USAR
+---------
+
+1) CamStream Bridge (cliente NDI)
+   - Extraia a pasta Bridge\ para um local permanente (ex.: C:\CamStream\Bridge).
+   - Certifique-se de ter o NDI Runtime instalado (https://ndi.video).
+   - Execute camstream-bridge.exe via terminal ou atalho (ex.: --list ou --device "CAM 1").
+
+2) CamStream Link (plugin para OBS Studio)
+   - Feche o OBS Studio antes de copiar os arquivos.
+   - Copie a pasta data\ para:
+       C:\ProgramData\obs-studio\plugins\camstream-link\data\
+   - Copie camstream-link.dll para:
+       * OBS Studio 32 ou anterior:
+         C:\ProgramData\obs-studio\plugins\camstream-link\bin\64bit\camstream-link.dll
+       * OBS Studio 33 ou superior:
+         C:\ProgramData\obs-studio\plugins\camstream-link\camstream-link.dll
+   - Reabra o OBS Studio.

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <?ifndef MyAppVersion ?>
+    <?define MyAppVersion = "1.3.0" ?>
+  <?endif?>
+  <?ifndef PayloadDir ?>
+    <?define PayloadDir = "payload" ?>
+  <?endif?>
+
+  <Package Name="CamStream"
+           Manufacturer="Duo Midia &amp; Apps"
+           Version="$(var.MyAppVersion)"
+           UpgradeCode="7C4A2E91-5B3D-4F08-9A6E-2D1B8C5F4A70"
+           Scope="perMachine"
+           Language="1046"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <SummaryInformation Description="CamStream Link (plugin OBS) e CamStream Bridge (cliente NDI)"
+                        Manufacturer="Duo Midia &amp; Apps" />
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versao mais recente do [ProductName] ja esta instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+
+    <!-- Deteccao basica do diretorio do OBS Studio no registro -->
+    <Property Id="OBS_DIR">
+      <RegistrySearch Id="ObsDirLm64" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="raw" Bitness="always64" />
+      <RegistrySearch Id="ObsDirLm32" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="raw" Bitness="always32" />
+      <RegistrySearch Id="ObsDirCu" Root="HKCU" Key="SOFTWARE\OBS Studio" Type="raw" />
+    </Property>
+
+    <!-- Layout da DLL do plugin: OBS >= 33 na raiz, OBS < 33 em bin\64bit.
+         O workflow define OBS_NEW_LAYOUT=1 apenas quando quiser gerar build especifico OBS 33+. -->
+    <?ifndef ObsNewLayout ?>
+      <?define ObsNewLayout = "0" ?>
+    <?endif?>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CamStream">
+        <Directory Id="BRIDGEFOLDER" Name="Bridge" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="ObsStudioDir" Name="obs-studio">
+        <Directory Id="ObsPluginsDir" Name="plugins">
+          <Directory Id="LinkPluginDir" Name="camstream-link">
+            <Directory Id="LinkDataDir" Name="data" />
+            <Directory Id="LinkBinDir" Name="bin">
+              <Directory Id="LinkBin64Dir" Name="64bit" />
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="CamStream" />
+    </StandardDirectory>
+
+    <!-- Bridge: binario principal + licenca -->
+    <ComponentGroup Id="BridgeCoreComponents" Directory="BRIDGEFOLDER">
+      <Component Id="BridgeExeComponent" Bitness="always64">
+        <File Id="BridgeExe" Source="$(var.PayloadDir)\bridge\camstream-bridge.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="LicenseComponent" Bitness="always64">
+        <File Id="LicenseFile" Source="LICENCA.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="BridgeStartMenuShortcut" Guid="A91E7C3B-4D28-4F92-8B10-5E6C2D3A4B5C" Bitness="always64">
+        <Shortcut Id="BridgeMenuShortcut"
+                  Directory="AppMenuFolder"
+                  Name="CamStream Bridge"
+                  Description="Cliente NDI para o CamStream Pro"
+                  Target="[BRIDGEFOLDER]camstream-bridge.exe"
+                  WorkingDirectory="BRIDGEFOLDER" />
+        <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\DuoMidia\CamStream"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Bridge: DLLs LGPL do FFmpeg (inclusao automatica via WiX v5 <Files>) -->
+    <ComponentGroup Id="BridgeDllComponents" Directory="BRIDGEFOLDER">
+      <Files Include="$(var.PayloadDir)\bridge\*.dll" />
+    </ComponentGroup>
+
+    <!-- Link: DLL do plugin OBS Studio -->
+    <?if $(var.ObsNewLayout) = "1" ?>
+      <ComponentGroup Id="LinkDllComponents" Directory="LinkPluginDir">
+        <Component Id="LinkDllComponent" Bitness="always64">
+          <File Id="LinkDll" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
+        </Component>
+      </ComponentGroup>
+    <?else?>
+      <ComponentGroup Id="LinkDllComponents" Directory="LinkBin64Dir">
+        <Component Id="LinkDllComponent" Bitness="always64">
+          <File Id="LinkDll" Source="$(var.PayloadDir)\link\camstream-link.dll" KeyPath="yes" />
+        </Component>
+      </ComponentGroup>
+    <?endif?>
+
+    <!-- Link: arquivos de dados (locale + placeholder) -->
+    <ComponentGroup Id="LinkDataComponents" Directory="LinkDataDir">
+      <Files Include="$(var.PayloadDir)\link\data\**" />
+    </ComponentGroup>
+
+    <Feature Id="FeatureLink"
+             Title="CamStream Link — plugin para OBS Studio"
+             Description="Instala o plugin CamStream Link na pasta de plugins do OBS Studio."
+             Level="1"
+             Display="expand"
+             AllowAbsent="yes">
+      <ComponentGroupRef Id="LinkDllComponents" />
+      <ComponentGroupRef Id="LinkDataComponents" />
+    </Feature>
+
+    <Feature Id="FeatureBridge"
+             Title="CamStream Bridge — cliente NDI"
+             Description="Instala o CamStream Bridge para uso com vMix, Corte e outros programas via NDI."
+             Level="1"
+             Display="expand"
+             AllowAbsent="yes">
+      <ComponentGroupRef Id="BridgeCoreComponents" />
+      <ComponentGroupRef Id="BridgeDllComponents" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="LICENCA.rtf" />
+  </Package>
+</Wix>

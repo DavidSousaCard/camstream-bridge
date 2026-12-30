@@ -1,1 +1,118 @@
-{"name":"build-installer","on":{"workflow_dispatch":{}},"permissions":{"actions":"read","contents":"read"},"jobs":{"installer":{"runs-on":"windows-2022","steps":[{"uses":"actions/checkout@v4"},{"name":"Baixar Bridge","shell":"pwsh","env":{"GH_TOKEN":"${{ secrets.GITHUB_TOKEN }}"},"run":"New-Item -ItemType Directory -Force payload/bridge | Out-Null; gh run download --repo DavidSousaCard/camstream-bridge --name camstream-bridge-windows-x64 --dir payload/bridge; if (-not (Test-Path payload/bridge/camstream-bridge.exe)) { throw 'bridge exe ausente' }"},{"name":"Baixar Link","shell":"pwsh","env":{"GH_TOKEN":"${{ secrets.LINK_TOKEN }}"},"run":"New-Item -ItemType Directory -Force link-dl | Out-Null; gh run download --repo DavidSousaCard/camstream-link --pattern '*windows-x64*' --dir link-dl; Get-ChildItem -Recurse link-dl | Select-Object -ExpandProperty FullName"},{"name":"Montar payload Link","shell":"pwsh","run":"$zip = Get-ChildItem -Recurse link-dl -Filter *.zip | Select-Object -First 1; if ($zip) { Expand-Archive $zip.FullName -DestinationPath link-pkg -Force } else { Copy-Item -Recurse link-dl link-pkg }; $dll = Get-ChildItem -Recurse link-pkg -Filter camstream-link.dll | Select-Object -First 1; if (-not $dll) { throw 'dll do plugin ausente' }; New-Item -ItemType Directory -Force payload/link/data | Out-Null; Copy-Item $dll.FullName payload/link/; $data = Get-ChildItem -Recurse link-pkg -Directory -Filter data | Select-Object -First 1; if ($data) { Copy-Item -Recurse \"$($data.FullName)/*\" payload/link/data/ }; Get-ChildItem -Recurse payload | Select-Object -ExpandProperty FullName"},{"name":"Inno Setup","shell":"pwsh","run":"choco install innosetup -y --no-progress"},{"name":"Compilar","shell":"pwsh","run":"Copy-Item -Recurse payload installer/payload; & 'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe' installer\\CamStreamSetup.iss; if ($LASTEXITCODE -ne 0) { throw 'ISCC falhou' }; if (-not (Get-ChildItem installer/Output/*.exe)) { throw 'instalador ausente' }"},{"uses":"actions/upload-artifact@v4","with":{"name":"CamStream-Setup","path":"installer/Output/*.exe"}}]}}}
+name: build-installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versao do pacote (ex. 1.3.1)
+        required: false
+        default: '1.3.1'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    env:
+      APP_VERSION: ${{ inputs.version || '1.3.1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar Bridge
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force bridge-dl, payload/bridge | Out-Null
+          gh run download --repo DavidSousaCard/camstream-bridge --name camstream-bridge-windows-x64 --dir bridge-dl
+          if (-not (Test-Path bridge-dl/camstream-bridge.exe)) { throw 'bridge exe ausente' }
+          Copy-Item bridge-dl/camstream-bridge.exe payload/bridge/ -Force
+          Copy-Item bridge-dl/*.dll payload/bridge/ -Force
+          Get-ChildItem payload/bridge | Select-Object Name, Length
+
+      - name: Baixar Link
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.LINK_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force link-dl | Out-Null
+          gh run download --repo DavidSousaCard/camstream-link --pattern '*windows-x64*' --dir link-dl
+          Get-ChildItem -Recurse link-dl | Select-Object -ExpandProperty FullName
+
+      - name: Montar payload Link
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Recurse link-dl -Filter *.zip | Select-Object -First 1
+          if ($zip) {
+            Expand-Archive $zip.FullName -DestinationPath link-pkg -Force
+          } else {
+            Copy-Item -Recurse link-dl link-pkg
+          }
+          $dll = Get-ChildItem -Recurse link-pkg -Filter camstream-link.dll | Select-Object -First 1
+          if (-not $dll) { throw 'dll do plugin ausente' }
+          New-Item -ItemType Directory -Force payload/link/data | Out-Null
+          Copy-Item $dll.FullName payload/link/ -Force
+          $data = Get-ChildItem -Recurse link-pkg -Directory -Filter data | Select-Object -First 1
+          if ($data) { Copy-Item -Recurse "$($data.FullName)/*" payload/link/data/ -Force }
+          Get-ChildItem -Recurse payload | Select-Object -ExpandProperty FullName
+
+      - name: Instalar WiX Toolset v5
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          wix --version
+
+      - name: Gerar LICENCA.rtf a partir de LICENCA.txt
+        shell: pwsh
+        run: |
+          $txt = Get-Content installer/LICENCA.txt -Raw
+          $escaped = $txt.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}').Replace("`r`n", "\par`r`n").Replace("`n", "\par`r`n")
+          $rtf = "{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0 Segoe UI;}}\fs18`r`n$escaped`r`n}"
+          Set-Content -Path installer/LICENCA.rtf -Value $rtf -Encoding Ascii
+
+      - name: Compilar MSI oficial (WiX)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installer/Output | Out-Null
+          Copy-Item -Recurse payload installer/payload -Force
+          Push-Location installer
+          try {
+            wix build CamStreamSetup.wxs `
+              -ext WixToolset.UI.wixext `
+              -arch x64 `
+              -d "MyAppVersion=$env:APP_VERSION" `
+              -d "PayloadDir=payload" `
+              -o "Output/CamStream-Setup-$env:APP_VERSION.msi"
+            if ($LASTEXITCODE -ne 0) { throw 'wix build falhou' }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Gerar pacote portatil ZIP e SHA256SUMS
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable/Bridge, portable/OBS-Plugin/data | Out-Null
+          Copy-Item payload/bridge/* portable/Bridge/ -Force
+          Copy-Item payload/link/camstream-link.dll portable/OBS-Plugin/ -Force
+          Copy-Item -Recurse payload/link/data/* portable/OBS-Plugin/data/ -Force
+          Copy-Item installer/LICENCA.txt portable/ -Force
+          Copy-Item installer/LEIA-ME.txt portable/ -Force
+
+          $zipOut = "installer/Output/CamStream-Portable-$env:APP_VERSION-win64.zip"
+          Compress-Archive -Path portable/* -DestinationPath $zipOut -CompressionLevel Optimal -Force
+
+          $files = Get-ChildItem installer/Output -File | Sort-Object Name
+          $sums = foreach ($f in $files) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash
+            "$h  $($f.Name)"
+          }
+          $sums | Set-Content -Path installer/Output/SHA256SUMS.txt -Encoding Ascii
+          Get-Content installer/Output/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamStream-Setup-MSI-and-Portable
+          path: installer/Output/*

@@ -55,7 +55,9 @@ endif()
 
 add_executable(camstream-bridge src/cli/main.cpp)
 if(WIN32)
-  target_sources(camstream-bridge PRIVATE src/cli/camstream-bridge.rc)
+  target_sources(camstream-bridge PRIVATE
+    src/cli/camstream-bridge.rc
+    src/cli/camstream-bridge.manifest)
 endif()
 target_link_libraries(camstream-bridge PRIVATE bridge-media)
 if(CAMSTREAM_ENABLE_NDI)
