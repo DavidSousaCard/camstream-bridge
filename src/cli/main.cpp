@@ -39,6 +39,74 @@ void logLine(const std::string &m)
 	std::fprintf(stderr, "[bridge] %s\n", m.c_str());
 }
 
+#ifdef _WIN32
+#include <winsock2.h>
+// Le estado do Corte/vMix (API XML compativel, porta 8088).
+// Retorna -1 sem resposta; senao 0 standby, 1 preview, 2 program.
+int corteTally()
+{
+	WSADATA wsa;
+	if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+		return -1;
+	SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (s == INVALID_SOCKET) {
+		WSACleanup();
+		return -1;
+	}
+	DWORD timeout = 300;
+	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+		   reinterpret_cast<const char *>(&timeout),
+		   sizeof(timeout));
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(8088);
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	std::string body;
+	if (connect(s, reinterpret_cast<sockaddr *>(&addr),
+		    sizeof(addr)) == 0) {
+		const char *req =
+			"GET /api/ HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n";
+		send(s, req, static_cast<int>(std::strlen(req)), 0);
+		char buf[4096];
+		int n;
+		while ((n = recv(s, buf, sizeof(buf), 0)) > 0)
+			body.append(buf, static_cast<std::size_t>(n));
+	}
+	closesocket(s);
+	WSACleanup();
+	if (body.empty())
+		return -1;
+	auto tagInt = [&](const char *tag) {
+		const std::string open = std::string("<") + tag + ">";
+		const auto p = body.find(open);
+		if (p == std::string::npos)
+			return -1;
+		return std::atoi(body.c_str() + p + open.size());
+	};
+	// Numero da entrada cujo titulo contem CamStream Bridge.
+	int myInput = -1;
+	std::size_t pos = 0;
+	while ((pos = body.find("<input ", pos)) != std::string::npos) {
+		const auto end = body.find('>', pos);
+		const std::string tag = body.substr(pos, end - pos);
+		if (tag.find("CamStream Bridge") != std::string::npos) {
+			const auto np = tag.find("number=\"");
+			if (np != std::string::npos)
+				myInput = std::atoi(tag.c_str() + np + 8);
+			break;
+		}
+		pos = end;
+	}
+	if (myInput < 0)
+		return 0;
+	if (tagInt("active") == myInput)
+		return 2;
+	if (tagInt("preview") == myInput)
+		return 1;
+	return 0;
+}
+#endif
+
 struct Stats {
 	std::atomic<long> videoFrames{0};
 	std::atomic<long> videoDisplayed{0};
@@ -279,9 +347,30 @@ int main(int argc, char **argv)
 	auto lastStats = std::chrono::steady_clock::now();
 	long lastDisplayed = 0;
 	logLine("tally manual: [p]rogram [v]preview [s]tandby");
+	int lastCorteTally = -1;
+	auto lastCortePoll = std::chrono::steady_clock::now();
 	while (gRunning) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 #ifdef _WIN32
+		if (std::chrono::steady_clock::now() - lastCortePoll >=
+		    std::chrono::milliseconds(250)) {
+			lastCortePoll = std::chrono::steady_clock::now();
+			const int t = corteTally();
+			if (t >= 0 && t != lastCorteTally) {
+				lastCorteTally = t;
+				link.sendTally(
+					t == 2 ? camstream::protocol::
+							 TallyState::Program
+					: t == 1 ? camstream::protocol::
+							   TallyState::Preview
+						 : camstream::protocol::
+							   TallyState::Standby);
+				logLine(std::string("tally Corte: ") +
+					(t == 2 ? "program"
+					 : t == 1 ? "preview"
+						  : "standby"));
+			}
+		}
 		if (_kbhit()) {
 			const int k = _getch();
 			if (k == 'p' || k == 'P') {
