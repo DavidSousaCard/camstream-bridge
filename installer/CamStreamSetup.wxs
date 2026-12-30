@@ -31,17 +31,17 @@
     <Property Id="OBS_V33_PLUS">
       <RegistrySearch Id="ObsReg64" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="directory" Bitness="always64">
         <DirectorySearch Id="ObsBin64" Path="bin" Depth="2">
-          <FileSearch Id="ObsExe64" Name="obs64.exe" MinVersion="33.0.0.0" />
+          <FileSearch Name="obs64.exe" MinVersion="33.0.0.0" />
         </DirectorySearch>
       </RegistrySearch>
       <RegistrySearch Id="ObsReg32" Root="HKLM" Key="SOFTWARE\OBS Studio" Type="directory" Bitness="always32">
         <DirectorySearch Id="ObsBin32" Path="bin" Depth="2">
-          <FileSearch Id="ObsExe32" Name="obs64.exe" MinVersion="33.0.0.0" />
+          <FileSearch Name="obs64.exe" MinVersion="33.0.0.0" />
         </DirectorySearch>
       </RegistrySearch>
       <RegistrySearch Id="ObsRegCu" Root="HKCU" Key="SOFTWARE\OBS Studio" Type="directory">
         <DirectorySearch Id="ObsBinCu" Path="bin" Depth="2">
-          <FileSearch Id="ObsExeCu" Name="obs64.exe" MinVersion="33.0.0.0" />
+          <FileSearch Name="obs64.exe" MinVersion="33.0.0.0" />
         </DirectorySearch>
       </RegistrySearch>
     </Property>
@@ -167,17 +167,15 @@
         <Control Id="ChkBridge" Type="CheckBox" X="24" Y="128" Width="320" Height="18" Property="INSTALL_BRIDGE" CheckBoxValue="1" Text="CamStream Bridge — cliente NDI (vMix, Corte, SMIX e outros)" />
         <Control Id="DescBridge" Type="Text" X="40" Y="148" Width="308" Height="28" Transparent="yes" NoPrefix="yes" Text="Instala o aplicativo desktop com bandeja do sistema e saída NDI (requer NDI Runtime do usuário)." />
 
-        <Control Id="HintNone" Type="Text" X="24" Y="196" Width="320" Height="18" Transparent="yes" NoPrefix="yes" Text="Selecione pelo menos um componente para continuar.">
-          <Condition Action="show" Condition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE" />
-          <Condition Action="hide" Condition="INSTALL_LINK OR INSTALL_BRIDGE" />
-        </Control>
+        <Control Id="HintNone" Type="Text" X="24" Y="196" Width="320" Height="18" Transparent="yes" NoPrefix="yes" Text="Selecione pelo menos um componente para continuar."
+                 ShowCondition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE"
+                 HideCondition="INSTALL_LINK OR INSTALL_BRIDGE" />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Voltar" />
-        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Avançar">
-          <Condition Action="disable" Condition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE" />
-          <Condition Action="enable" Condition="INSTALL_LINK OR INSTALL_BRIDGE" />
-        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Avançar"
+                 DisableCondition="NOT INSTALL_LINK AND NOT INSTALL_BRIDGE"
+                 EnableCondition="INSTALL_LINK OR INSTALL_BRIDGE" />
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancelar">
           <Publish Event="SpawnDialog" Value="CancelDlg" />
         </Control>

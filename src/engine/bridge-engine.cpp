@@ -59,7 +59,7 @@ std::string dateStamp()
 #ifdef _WIN32
 	localtime_s(&tmBuf, &tt);
 #else
-	localtime_r(&tmBuf, &tt);
+	localtime_r(&tt, &tmBuf);
 #endif
 	char buf[16];
 	std::snprintf(buf, sizeof(buf), "%04d%02d%02d", tmBuf.tm_year + 1900,
