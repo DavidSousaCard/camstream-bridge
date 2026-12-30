@@ -100,9 +100,9 @@ int main()
 
 #endif
 
-	// Placeholder preto limited.
+	// Placeholder visivel (barras): primeira barra cinza.
 	auto ph = bridge::makePlaceholder();
-	assert(ph.yPlane()[0] == 16 && ph.uvPlane()[0] == 128);
+	assert(ph.yPlane()[0] == 180 && ph.uvPlane()[0] == 128);
 
 	std::printf("bridge-tests: OK\n");
 	return 0;
