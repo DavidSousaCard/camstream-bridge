@@ -1,0 +1,98 @@
+CAMSTREAM — ACORDO DE LICENCA / LICENSE AGREEMENT
+Duo Midia & Apps
+==================================================
+
+PORTUGUES
+---------
+
+1. O QUE ESTE INSTALADOR CONTEM
+Este instalador oferece dois componentes gratuitos, a sua escolha:
+  a) CamStream Link — plugin para o OBS Studio;
+  b) CamStream Bridge — cliente para outros programas (vMix, Corte,
+     Wirecast, chamadas de video etc.), que publica a camera do
+     celular como fonte NDI na rede local.
+O aplicativo CamStream Pro para Android e um produto separado e nao
+faz parte deste instalador.
+
+2. LICENCA DE USO (BRIDGE)
+O CamStream Bridge e gratuito para uso pessoal e comercial. Voce pode
+instalar e usar quantas copias quiser. Nao e permitido vender,
+alugar ou redistribuir o Bridge como produto proprio, nem remover
+avisos de autoria. O codigo-fonte do Bridge nao e distribuido com
+este instalador.
+
+3. LICENCA DO PLUGIN (LINK)
+O CamStream Link e software livre, licenciado sob a GNU General
+Public License v2 ou posterior (GPL), por ser um plugin do OBS
+Studio. O codigo-fonte esta disponivel em:
+https://github.com/DavidSousaCard/camstream-link
+Os termos completos da GPL acompanham a instalacao.
+
+4. COMPONENTES DE TERCEIROS
+- FFmpeg: bibliotecas sob LGPL v2.1 ou posterior, ligadas
+  dinamicamente. Codigo-fonte e scripts de build:
+  https://ffmpeg.org e https://github.com/BtbN/FFmpeg-Builds
+  Voce pode substituir as DLLs do FFmpeg por versoes compativeis.
+- NDI(R): o Bridge usa o runtime NDI instalado no seu computador,
+  fornecido pela Vizrt/NDI. Nenhum componente NDI e redistribuido
+  neste instalador. NDI(R) e marca registrada da Vizrt NDI AB.
+  Mais informacoes: https://ndi.video
+- OBS Studio e marca de seus respectivos detentores; este produto
+  nao e afiliado ao OBS Project.
+
+5. SEM GARANTIA
+O software e fornecido "como esta", sem garantia de qualquer tipo.
+Use em bancada antes de qualquer transmissao ao vivo. Em nenhuma
+hipotese a Duo Midia & Apps sera responsavel por danos decorrentes
+do uso ou da impossibilidade de uso deste software.
+
+6. ACEITACAO
+Ao clicar em "Aceito" e instalar, voce concorda com estes termos.
+Se nao concordar, cancele a instalacao.
+
+--------------------------------------------------
+ENGLISH
+-------
+
+1. WHAT THIS INSTALLER CONTAINS
+This installer offers two free components, your choice:
+  a) CamStream Link — plugin for OBS Studio;
+  b) CamStream Bridge — client for other programs (vMix, Corte,
+     Wirecast, video calls, etc.) that publishes your phone camera
+     as an NDI source on the local network.
+The CamStream Pro Android app is a separate product and is not part
+of this installer.
+
+2. LICENSE (BRIDGE)
+CamStream Bridge is free for personal and commercial use. You may
+install and use as many copies as you like. You may not sell, rent,
+or redistribute Bridge as your own product, nor remove copyright
+notices. Bridge source code is not distributed with this installer.
+
+3. PLUGIN LICENSE (LINK)
+CamStream Link is free software under the GNU General Public
+License v2 or later (GPL), as an OBS Studio plugin. Source code:
+https://github.com/DavidSousaCard/camstream-link
+Full GPL terms are installed alongside.
+
+4. THIRD-PARTY COMPONENTS
+- FFmpeg: LGPL v2.1-or-later libraries, dynamically linked. Source
+  and build scripts: https://ffmpeg.org and
+  https://github.com/BtbN/FFmpeg-Builds
+  You may replace the FFmpeg DLLs with compatible versions.
+- NDI(R): Bridge uses the NDI runtime installed on your computer,
+  provided by Vizrt/NDI. No NDI component is redistributed in this
+  installer. NDI(R) is a registered trademark of Vizrt NDI AB.
+  Learn more: https://ndi.video
+- OBS Studio is a trademark of its respective owners; this product
+  is not affiliated with the OBS Project.
+
+5. NO WARRANTY
+The software is provided "as is", without warranty of any kind.
+Bench-test before any live broadcast. In no event shall Duo Midia &
+Apps be liable for damages arising from use or inability to use
+this software.
+
+6. ACCEPTANCE
+By clicking "I accept" and installing, you agree to these terms.
+If you do not agree, cancel the installation.
