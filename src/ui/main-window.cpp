@@ -1381,7 +1381,14 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 	for (const auto &c : snap.cameras) {
 		const QString camName = QString::fromStdString(c.name);
 		const QString camId = QString::fromStdString(c.id);
-		const QString fullNdi = QString::fromStdString(c.ndiFullName);
+		const QString qNdiSrc = QString::fromStdString(c.ndiSourceName);
+		const QString fullNdi =
+			snap.computerName.empty()
+				? qNdiSrc
+				: QString("%1 (%2)").arg(
+					  QString::fromStdString(
+						  snap.computerName),
+					  qNdiSrc);
 
 		// Linha em Canais por Camera
 		auto *rowA = new QFrame();
