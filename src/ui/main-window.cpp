@@ -15,11 +15,23 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTextCursor>
 #include <QUrl>
 #include <cmath>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <dwmapi.h>
+#include <windows.h>
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#endif
 
 namespace bridge::ui {
 
@@ -189,6 +201,19 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	event->accept();
 }
 
+void MainWindow::showEvent(QShowEvent *event)
+{
+	QMainWindow::showEvent(event);
+#ifdef _WIN32
+	const HWND hwnd = reinterpret_cast<HWND>(winId());
+	if (hwnd) {
+		const BOOL useDark = TRUE;
+		DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+				      &useDark, sizeof(useDark));
+	}
+#endif
+}
+
 void MainWindow::persistSettings()
 {
 	AppSettingsStore::save(settings_);
@@ -295,9 +320,10 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 QWidget *MainWindow::buildHeader(QWidget *parent)
 {
 	auto *header = new QFrame(parent);
+	header->setObjectName("topHeaderBar");
 	header->setStyleSheet(
-		"background-color: transparent; "
-		"border-bottom: 1px solid rgba(255, 255, 255, 0.08);");
+		"QFrame#topHeaderBar { background-color: transparent; "
+		"border-bottom: 1px solid rgba(255, 255, 255, 0.08); }");
 	auto *hl = new QHBoxLayout(header);
 	hl->setContentsMargins(24, 16, 24, 14);
 	hl->setSpacing(12);
@@ -1222,6 +1248,28 @@ void MainWindow::refreshUi()
 		dockVuMeter_->setLevelDb(peakDb, muted);
 	if (masterVuMeter_)
 		masterVuMeter_->setLevelDb(peakDb, muted);
+
+	// Atualiza VU meters individuais na tela Audio & NDI a 5 Hz
+	for (const auto &c : snap.cameras) {
+		auto it = audioChannelRows_.find(c.id);
+		if (it == audioChannelRows_.end())
+			continue;
+		const bool camMuted = snap.audioMuted || c.audioMuted || !c.enabled;
+		if (it->second.vu)
+			it->second.vu->setLevelDb(c.audioDb, camMuted);
+		if (it->second.lblDb) {
+			if (camMuted) {
+				it->second.lblDb->setText("MUDO");
+			} else if (c.streaming) {
+				it->second.lblDb->setText(
+					QString("%1 dB").arg(
+						static_cast<int>(
+							std::lround(c.audioDb))));
+			} else {
+				it->second.lblDb->setText("— dB");
+			}
+		}
+	}
 }
 
 void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
@@ -1366,6 +1414,7 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 	};
 	clearLayout(audioChannelsLayout_);
 	clearLayout(ndiOutputsLayout_);
+	audioChannelRows_.clear();
 
 	if (snap.cameras.empty()) {
 		auto *l1 = new QLabel("Nenhuma câmera conectada no momento.");
@@ -1390,21 +1439,35 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 						  snap.computerName),
 					  qNdiSrc);
 
-		// Linha em Canais por Camera
+		// Linha em Canais por Camera (com VU ao vivo + dB + Mudo)
 		auto *rowA = new QFrame();
 		rowA->setStyleSheet(
 			"QFrame { background-color: rgba(255,255,255,0.03); "
 			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
 		auto *al = new QHBoxLayout(rowA);
 		al->setContentsMargins(12, 8, 12, 8);
+		al->setSpacing(10);
 		auto *lblA = new QLabel(
-			QString("<b>%1</b>  <span style='color:#9BA3B4;'>(%2)</span>")
+			QString("<b>%1</b><br/><span style='color:%2; font-size:11px;'>%3</span>")
 				.arg(camName,
-				     c.streaming ? "Transmitindo"
-						 : "Em espera"),
+				     c.streaming ? "#2ECC71" : "#9BA3B4",
+				     c.streaming ? "● Transmitindo"
+						 : "○ Em espera"),
 			rowA);
 		lblA->setStyleSheet("border: none; background: transparent;");
 		al->addWidget(lblA, 1);
+
+		auto *vu = new SegmentedVuMeter(rowA);
+		vu->setFixedSize(96, 20);
+		al->addWidget(vu);
+
+		auto *lblDb = new QLabel("— dB", rowA);
+		lblDb->setFixedWidth(48);
+		lblDb->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		lblDb->setStyleSheet(
+			"border: none; background: transparent; color: #9BA3B4; font-size: 11.5px; font-weight: 700;");
+		al->addWidget(lblDb);
+		audioChannelRows_[c.id] = AudioChannelRow{vu, lblDb};
 
 		auto *btnM = new QPushButton(c.audioMuted ? "Mutado" : "Mudo",
 					     rowA);
@@ -1425,13 +1488,14 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		al->addWidget(btnM);
 		audioChannelsLayout_->addWidget(rowA);
 
-		// Linha em Saidas NDI Ativas
+		// Linha em Saidas NDI Ativas (com status ao vivo + conexoes + Copiar)
 		auto *rowN = new QFrame();
 		rowN->setStyleSheet(
 			"QFrame { background-color: rgba(255,255,255,0.03); "
 			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
 		auto *nl = new QHBoxLayout(rowN);
 		nl->setContentsMargins(12, 8, 12, 8);
+		nl->setSpacing(10);
 		const QString connText =
 			c.ndiConnections == 0
 				? "nenhum programa recebendo"
@@ -1439,9 +1503,19 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 					   ? "1 programa recebendo"
 					   : QString("%1 programas recebendo")
 						     .arg(c.ndiConnections));
+		const QString stateColor =
+			(c.streaming && c.ndiConnections > 0)
+				? "#2ECC71"
+				: (c.streaming ? "#5EE07D" : "#F5A623");
+		const QString stateText =
+			(c.streaming && c.ndiConnections > 0)
+				? "● NO AR"
+				: (c.streaming ? "● VÍDEO PRONTO"
+					       : "● AGUARDANDO");
 		auto *lblN = new QLabel(
-			QString("<b>%1</b><br/><span style='color:#9BA3B4; font-size:11.5px;'>%2</span>")
-				.arg(fullNdi, connText),
+			QString("<b>%1</b><br/><span style='color:%2; font-size:11px; font-weight:700;'>%3</span>"
+				"  <span style='color:#9BA3B4; font-size:11.5px;'>• %4</span>")
+				.arg(fullNdi, stateColor, stateText, connText),
 			rowN);
 		lblN->setStyleSheet("border: none; background: transparent;");
 		nl->addWidget(lblN, 1);

@@ -8,16 +8,46 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QGuiApplication>
+#include <QPalette>
 #include <QString>
+#include <QStyleFactory>
+
+namespace {
+
+void applyDarkBasePalette(QApplication &app)
+{
+	QPalette dark;
+	dark.setColor(QPalette::Window, QColor(0x05, 0x06, 0x08));
+	dark.setColor(QPalette::WindowText, Qt::white);
+	dark.setColor(QPalette::Base, QColor(0x09, 0x0B, 0x10));
+	dark.setColor(QPalette::AlternateBase, QColor(0x10, 0x13, 0x1A));
+	dark.setColor(QPalette::ToolTipBase, QColor(0x16, 0x19, 0x22));
+	dark.setColor(QPalette::ToolTipText, Qt::white);
+	dark.setColor(QPalette::Text, Qt::white);
+	dark.setColor(QPalette::Button, QColor(0x16, 0x19, 0x22));
+	dark.setColor(QPalette::ButtonText, Qt::white);
+	dark.setColor(QPalette::Highlight, QColor(0xF5, 0x9E, 0x0B));
+	dark.setColor(QPalette::HighlightedText, QColor(0x09, 0x0B, 0x0F));
+	app.setPalette(dark);
+}
+
+} // namespace
 
 int main(int argc, char **argv)
 {
+	QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
+		Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+
 	QApplication app(argc, argv);
 	app.setApplicationName("CamStream Bridge");
 	app.setOrganizationName("DuoMidia");
 	app.setApplicationVersion(bridge::ui::kAppVersion);
 	app.setQuitOnLastWindowClosed(false);
-	app.setStyle(new bridge::ui::BridgeStyle(app.style()));
+	QStyle *baseStyle = QStyleFactory::create(QStringLiteral("Fusion"));
+	app.setStyle(new bridge::ui::BridgeStyle(baseStyle ? baseStyle
+							   : app.style()));
+	applyDarkBasePalette(app);
 	app.setStyleSheet(bridge::ui::buildAppStylesheet());
 
 	QCommandLineParser parser;

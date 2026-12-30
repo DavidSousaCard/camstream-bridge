@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(camstream-bridge VERSION 2.0.0 LANGUAGES CXX)
+project(camstream-bridge VERSION 2.0.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -124,7 +124,7 @@ if(NOT HAS_QT6_GUI)
     target_link_libraries(camstream-bridge PRIVATE bridge-output-ndi)
   endif()
   if(WIN32)
-    target_link_libraries(camstream-bridge PRIVATE ws2_32)
+    target_link_libraries(camstream-bridge PRIVATE ws2_32 dwmapi)
   endif()
 endif()
 

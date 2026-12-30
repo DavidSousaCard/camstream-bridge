@@ -40,6 +40,7 @@ public:
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
+	void showEvent(QShowEvent *event) override;
 
 private:
 	QWidget *buildSidebar(QWidget *parent);
@@ -107,12 +108,18 @@ private:
 	QLabel *dockLblTallyMode_ = nullptr;
 
 	// Pagina 1: Audio & NDI
+	struct AudioChannelRow {
+		SegmentedVuMeter *vu = nullptr;
+		QLabel *lblDb = nullptr;
+	};
+
 	QSlider *sliderGain_ = nullptr;
 	QLabel *lblGainValue_ = nullptr;
 	SegmentedVuMeter *masterVuMeter_ = nullptr;
 	QPushButton *btnMuteAudio_ = nullptr;
 	QVBoxLayout *audioChannelsLayout_ = nullptr;
 	QVBoxLayout *ndiOutputsLayout_ = nullptr;
+	std::unordered_map<std::string, AudioChannelRow> audioChannelRows_;
 
 	// Pagina 2: Configuracoes
 	QComboBox *comboTallyMode_ = nullptr;
