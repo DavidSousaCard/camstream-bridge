@@ -608,9 +608,7 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		if (!sp)
 			return;
 		if (srt_) {
-			std::lock_guard<std::mutex> slk(sessionsMutex_);
-			if (!sessions_.empty() && sessions_.front() == sp)
-				srt_->setVideoConfig(cfg, static_cast<int>(codec));
+			srt_->setVideoConfig(cfg, static_cast<int>(codec));
 		}
 		std::lock_guard<std::mutex> lock(sp->mediaMutex);
 		const long long lastMs = sp->lastFrameMs.load();
@@ -627,8 +625,21 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		if (!sp)
 			return;
 		if (srt_) {
-			std::lock_guard<std::mutex> slk(sessionsMutex_);
-			if (!sessions_.empty() && sessions_.front() == sp)
+			bool isSrtSource = false;
+			{
+				std::lock_guard<std::mutex> slk(sessionsMutex_);
+				for (const auto &cand : sessions_) {
+					if (cand->enabled.load() &&
+					    cand->lastFrameMs.load() > 0) {
+						isSrtSource = (cand == sp);
+						break;
+					}
+				}
+				if (!isSrtSource && !sessions_.empty() &&
+				    sessions_.front() == sp)
+					isSrtSource = true;
+			}
+			if (isSrtSource)
 				srt_->pushVideo(frame, ptsUs, keyframe,
 						static_cast<int>(codec));
 		}
@@ -763,8 +774,21 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 			return;
 		}
 		if (srt_) {
-			std::lock_guard<std::mutex> slk(sessionsMutex_);
-			if (!sessions_.empty() && sessions_.front() == sp)
+			bool isSrtSource = false;
+			{
+				std::lock_guard<std::mutex> slk(sessionsMutex_);
+				for (const auto &cand : sessions_) {
+					if (cand->enabled.load() &&
+					    cand->lastFrameMs.load() > 0) {
+						isSrtSource = (cand == sp);
+						break;
+					}
+				}
+				if (!isSrtSource && !sessions_.empty() &&
+				    sessions_.front() == sp)
+					isSrtSource = true;
+			}
+			if (isSrtSource)
 				srt_->pushAudio(packet, ptsUs);
 		}
 		sp->audioPackets++;

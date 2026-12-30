@@ -279,6 +279,7 @@ void Output::workerLoop(Config cfg)
 
 		AVPacket *pkt = av_packet_alloc();
 		bool gotKeyframe = false;
+		int skippedNonKey = 0;
 		std::int64_t basePtsUs = -1;
 		std::int64_t lastVideoPts90k = -1;
 		std::int64_t lastAudioPts90k = -1;
@@ -302,9 +303,11 @@ void Output::workerLoop(Config cfg)
 			}
 
 			if (item.isVideo && !gotKeyframe) {
-				if (!item.keyframe)
+				if (item.keyframe || ++skippedNonKey >= 30) {
+					gotKeyframe = true;
+				} else {
 					continue;
-				gotKeyframe = true;
+				}
 			}
 			if (!item.isVideo && !gotKeyframe)
 				continue;
@@ -343,7 +346,8 @@ void Output::workerLoop(Config cfg)
 			if (item.isVideo && item.keyframe)
 				pkt->flags |= AV_PKT_FLAG_KEY;
 
-			rc = av_interleaved_write_frame(fmt, pkt);
+			// av_write_frame envia imediatamente sem travar esperando audio caso o microfone esteja mudo
+			rc = av_write_frame(fmt, pkt);
 			if (rc < 0) {
 				if (log_)
 					log_("SRT: conexao encerrada (" +

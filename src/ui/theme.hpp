@@ -14,7 +14,7 @@
 
 namespace bridge::ui {
 
-inline constexpr const char *kAppVersion = "2.1.0";
+inline constexpr const char *kAppVersion = "2.1.1";
 
 namespace color {
 inline constexpr const char *kBgMain = "#050608";
