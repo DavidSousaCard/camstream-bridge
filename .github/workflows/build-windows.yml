@@ -53,7 +53,7 @@ jobs:
         run: |
           cmake -S camstream-bridge -B build -G 'Visual Studio 17 2022' -A x64 `
             "-DCAMSTREAM_CORE_DIR=${{ github.workspace }}/camstream-core" `
-            "-DCMAKE_PREFIX_PATH=$env:Qt6_DIR"
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure falhou' }
           cmake --build build --config Release -j
           if ($LASTEXITCODE -ne 0) { throw 'build falhou' }
@@ -68,7 +68,7 @@ jobs:
           Copy-Item build/Release/camstream-bridge.exe dist/ -Force
           Copy-Item deps/ffmpeg/bin/*.dll dist/ -Force
 
-          $windeploy = Join-Path $env:Qt6_DIR 'bin\windeployqt.exe'
+          $windeploy = Join-Path $env:QT_ROOT_DIR 'bin\windeployqt.exe'
           if (-not (Test-Path $windeploy)) { throw "windeployqt ausente em $windeploy" }
           & $windeploy --release --no-translations --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime dist/camstream-bridge.exe
           if ($LASTEXITCODE -ne 0) { throw 'windeployqt falhou' }
