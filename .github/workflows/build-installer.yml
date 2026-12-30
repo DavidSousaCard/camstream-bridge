@@ -25,8 +25,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $bridgeRun = gh run list --repo DavidSousaCard/camstream-bridge `
+            --workflow build-windows.yml --branch main --status success --limit 1 `
+            --json databaseId,headSha,createdAt | ConvertFrom-Json
+          if (-not $bridgeRun -or $bridgeRun.Count -eq 0) { throw 'nenhum build-windows verde no camstream-bridge' }
+          $bridgeRunId = $bridgeRun[0].databaseId
+          Write-Host "Bridge run selecionado: $bridgeRunId (sha=$($bridgeRun[0].headSha), created=$($bridgeRun[0].createdAt))"
           New-Item -ItemType Directory -Force bridge-dl, payload/bridge | Out-Null
-          gh run download --repo DavidSousaCard/camstream-bridge --name camstream-bridge-windows-x64 --dir bridge-dl
+          gh run download $bridgeRunId --repo DavidSousaCard/camstream-bridge --name camstream-bridge-windows-x64 --dir bridge-dl
+          if ($LASTEXITCODE -ne 0) { throw 'gh run download Bridge falhou' }
           if (-not (Test-Path bridge-dl/camstream-bridge.exe)) { throw 'bridge exe ausente' }
           Copy-Item -Recurse bridge-dl/* payload/bridge/ -Force
           Get-ChildItem -Recurse payload/bridge | Select-Object FullName, Length
@@ -36,26 +43,38 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.LINK_TOKEN }}
         run: |
+          $linkRun = gh run list --repo DavidSousaCard/camstream-link `
+            --workflow build-windows.yaml --branch main --status success --limit 1 `
+            --json databaseId,headSha,createdAt,displayTitle | ConvertFrom-Json
+          if (-not $linkRun -or $linkRun.Count -eq 0) { throw 'nenhum build-windows verde no camstream-link' }
+          $linkRunId = $linkRun[0].databaseId
+          Write-Host "Link run selecionado: $linkRunId (sha=$($linkRun[0].headSha), created=$($linkRun[0].createdAt), title=$($linkRun[0].displayTitle))"
           New-Item -ItemType Directory -Force link-dl | Out-Null
-          gh run download --repo DavidSousaCard/camstream-link --pattern '*windows-x64*' --dir link-dl
-          Get-ChildItem -Recurse link-dl | Select-Object -ExpandProperty FullName
+          gh run download $linkRunId --repo DavidSousaCard/camstream-link --pattern '*windows-x64*' --dir link-dl
+          if ($LASTEXITCODE -ne 0) { throw 'gh run download Link falhou' }
+          Get-ChildItem -Recurse link-dl | Select-Object FullName, Length
 
       - name: Montar payload Link
         shell: pwsh
         run: |
-          $zip = Get-ChildItem -Recurse link-dl -Filter *.zip | Select-Object -First 1
+          $zips = @(Get-ChildItem -Recurse link-dl -Filter *.zip | Where-Object { $_.Name -notmatch 'pdb' })
+          if ($zips.Count -gt 1) { throw "esperado no maximo 1 zip do Link, encontrados $($zips.Count): $($zips.FullName -join ', ')" }
+          $zip = $zips | Select-Object -First 1
           if ($zip) {
+            Write-Host "Extraindo pacote Link: $($zip.FullName) ($($zip.Length) bytes)"
             Expand-Archive $zip.FullName -DestinationPath link-pkg -Force
           } else {
             Copy-Item -Recurse link-dl link-pkg
           }
           $dll = Get-ChildItem -Recurse link-pkg -Filter camstream-link.dll | Select-Object -First 1
           if (-not $dll) { throw 'dll do plugin ausente' }
+          if ($dll.Length -lt 200000) { throw "camstream-link.dll suspeitamente pequena ($($dll.Length) bytes) — possivel build obsoleta!" }
           New-Item -ItemType Directory -Force payload/link/data | Out-Null
           Copy-Item $dll.FullName payload/link/ -Force
           $data = Get-ChildItem -Recurse link-pkg -Directory -Filter data | Select-Object -First 1
           if ($data) { Copy-Item -Recurse "$($data.FullName)/*" payload/link/data/ -Force }
-          Get-ChildItem -Recurse payload | Select-Object -ExpandProperty FullName
+          if (-not (Test-Path payload/link/data/placeholder.jpg)) { throw 'placeholder.jpg ausente no payload do Link!' }
+          Get-ChildItem -Recurse payload/link | Select-Object FullName, Length, LastWriteTime
 
       - name: Instalar WiX Toolset v5
         shell: pwsh
