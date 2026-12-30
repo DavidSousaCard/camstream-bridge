@@ -1,4 +1,4 @@
-/* CamStream Bridge — implementacao do motor desacoplado da UI. */
+/* CamStream Bridge — implementacao do motor multicamera desacoplado da UI. */
 #include "bridge-engine.hpp"
 #include "diag-archive.hpp"
 
@@ -26,7 +26,7 @@ namespace bridge {
 
 namespace {
 
-constexpr std::size_t kMaxLogLines = 300;
+constexpr std::size_t kMaxLogLines = 400;
 
 long long nowSteadyMs()
 {
@@ -81,9 +81,72 @@ const char *tallyName(camstream::protocol::TallyState s)
 
 } // namespace
 
+struct CameraSession {
+	explicit CameraSession(std::function<void(const std::string &)> logger)
+		: video(logger), audio(logger)
+	{
+	}
+
+	std::string id;
+
+	// Metadados rapidos (nunca segurado durante I/O ou decode).
+	mutable std::mutex metaMutex;
+	std::string discoveredName;
+	std::string ip;
+	std::uint16_t linkPort = 0;
+	int width = 0;
+	int height = 0;
+	std::string ndiSourceName;
+	camstream::PhoneStatus phoneStatus;
+
+	// Pipeline isolado desta camera (zero contencao entre celulares).
+	camstream::ClockSync clock;
+	bridge::VideoDecoder video;
+	bridge::AudioDecoder audio;
+	camstream::LinkConnection link;
+	camstream::LinkConnection::Callbacks linkCb;
+	camstream::LinkConnection::Options linkOpt;
+	std::mutex mediaMutex;
+#ifdef CAMSTREAM_ENABLE_NDI
+	bridge::ndi::Output ndi;
+	std::mutex ndiLifecycleMutex;
+#endif
+
+	std::atomic<bool> enabled{true};
+	std::atomic<bool> linkStarted{false};
+	std::atomic<bool> ndiAvailable{false};
+	std::atomic<bool> decodePaused{false};
+	std::atomic<bool> hadVideoInSession{false};
+	std::atomic<bool> placeholderOnAir{false};
+	std::atomic<bool> audioMuted{false};
+	std::atomic<long long> lastFrameMs{0};
+	std::atomic<long> videoFrames{0};
+	std::atomic<long> videoDisplayed{0};
+	std::atomic<long> lastDisplayedForFps{0};
+	std::atomic<long> audioPackets{0};
+	std::atomic<long> placeholders{0};
+	std::atomic<int> currentFps{0};
+	std::atomic<float> audioPeakSmoothed{0.0f};
+	std::atomic<int> tallyState{
+		static_cast<int>(camstream::protocol::TallyState::Standby)};
+	std::atomic<int> tallySource{static_cast<int>(TallySource::None)};
+	std::atomic<bool> switcherControllingTally{false};
+	std::atomic<int> lastAutoTally{-1};
+	std::atomic<bool> loggedNonOpus{false};
+	std::atomic<bool> loggedOpusErr{false};
+
+	std::string displayName() const
+	{
+		std::lock_guard<std::mutex> lock(metaMutex);
+		if (phoneStatus.hasStatus && !phoneStatus.cameraName.empty())
+			return phoneStatus.cameraName;
+		if (!discoveredName.empty())
+			return discoveredName;
+		return ip.empty() ? id : ip;
+	}
+};
+
 BridgeEngine::BridgeEngine()
-	: video_([this](const std::string &m) { appendLog(m); }),
-	  audio_([this](const std::string &m) { appendLog(m); })
 {
 	computerName_ = detectComputerName();
 }
@@ -128,7 +191,6 @@ void BridgeEngine::initLogFile(const std::string &logDir)
 	if (ec)
 		return;
 
-	// Mantem no maximo os 7 arquivos de log mais recentes.
 	std::vector<fs::path> existing;
 	for (const auto &entry : fs::directory_iterator(baseDir, ec)) {
 		if (!entry.is_regular_file())
@@ -191,24 +253,13 @@ void BridgeEngine::start(const EngineOptions &options)
 		ndiSourceName_ = options.ndiSourceName.empty()
 					 ? "CamStream Bridge"
 					 : options.ndiSourceName;
+		customNdiNames_ = options.cameraNdiNames;
+		customMuted_ = options.cameraMuted;
 	}
 	audioGainDb_.store(std::clamp(options.audioGainDb, -12.0f, 30.0f));
 	audioMuted_.store(options.audioMuted);
 	autoReconnect_.store(options.autoReconnect);
 	tallyMode_.store(static_cast<int>(options.tallyMode));
-	tallyState_.store(static_cast<int>(camstream::protocol::TallyState::Standby));
-	tallySource_.store(static_cast<int>(TallySource::None));
-	switcherControllingTally_.store(false);
-	lastAutoTally_.store(-1);
-	linkStarted_.store(false);
-	hadVideoInSession_.store(false);
-	placeholderOnAir_.store(false);
-	lastFrameMs_.store(0);
-	videoFrames_.store(0);
-	videoDisplayed_.store(0);
-	audioPackets_.store(0);
-	placeholders_.store(0);
-	currentFps_.store(0);
 
 	auto &discovery = camstream::Discovery::instance();
 	discovery.setLogger([this](const std::string &m) { appendLog(m); });
@@ -218,89 +269,389 @@ void BridgeEngine::start(const EngineOptions &options)
 					  "Manual");
 	}
 
-	linkOpt_ = camstream::LinkConnection::Options{};
-	linkOpt_.hello.client = "camstream-bridge";
-	linkOpt_.hello.maxWidth = bridge::kCanvasW;
-	linkOpt_.hello.maxHeight = bridge::kCanvasH;
-	linkOpt_.rcvBufBytes = 256 * 1024;
-	linkOpt_.noBytesTimeoutMs = 2000;
-	linkOpt_.backoffMaxSec = 3;
-	linkOpt_.gradedDelay = true;
-	linkOpt_.rstOnReconnect = true;
+#ifdef CAMSTREAM_ENABLE_NDI
+	if (options_.enableNdi) {
+		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
+		startStandbyNdiLocked(ndiSourceName_);
+	}
+#endif
 
-	linkCb_ = camstream::LinkConnection::Callbacks{};
-	linkCb_.onLog = [this](const std::string &m) { appendLog(m); };
-	linkCb_.onStateChanged = [this](bool connected) {
-		appendLog(connected ? "Link: conectado ao celular"
-				    : "Link: desconectado (aguardando reconexao)");
+	workerThread_ = std::thread(&BridgeEngine::workerLoop, this);
+}
+
+void BridgeEngine::startStandbyNdiLocked(const std::string &sourceName)
+{
+#ifdef CAMSTREAM_ENABLE_NDI
+	standbyNdi_.stop();
+	bridge::ndi::Output::Callbacks ncb;
+	ncb.onLog = [this](const std::string &m) { appendLog(m); };
+	ncb.onFirstConsumer = [this] {
+		standbyNdi_.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()),
+				      30, 1);
+		appendLog("NDI (espera): primeiro consumidor conectado");
+	};
+	const bool ok = standbyNdi_.start(sourceName, ncb);
+	standbyNdiActive_.store(ok);
+	if (ok) {
+		ndiRuntimeKnownAvailable_.store(true);
+	} else {
+		appendLog("NDI indisponivel; instale o runtime em https://ndi.video");
+	}
+#else
+	(void)sourceName;
+#endif
+}
+
+void BridgeEngine::stopStandbyNdiLocked()
+{
+#ifdef CAMSTREAM_ENABLE_NDI
+	if (standbyNdiActive_.exchange(false)) {
+		standbyNdi_.stop();
+	}
+#endif
+}
+
+void BridgeEngine::stop()
+{
+	if (!running_.exchange(false))
+		return;
+	if (workerThread_.joinable())
+		workerThread_.join();
+
+	std::vector<std::shared_ptr<CameraSession>> copy;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		copy.swap(sessions_);
+	}
+	for (auto &s : copy) {
+		stopSessionPipeline(s);
+	}
+
+#ifdef CAMSTREAM_ENABLE_NDI
+	{
+		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
+		stopStandbyNdiLocked();
+		ndiRuntimeKnownAvailable_.store(false);
+	}
+#endif
+	camstream::Discovery::instance().stop();
+	closeLogFile();
+}
+
+std::shared_ptr<CameraSession>
+BridgeEngine::findSession(const std::string &deviceId) const
+{
+	std::lock_guard<std::mutex> lock(sessionsMutex_);
+	for (const auto &s : sessions_) {
+		if (s->id == deviceId)
+			return s;
+	}
+	return nullptr;
+}
+
+std::vector<std::string> BridgeEngine::collectTakenNdiNamesLocked(
+	const std::string &excludeDeviceId) const
+{
+	std::vector<std::string> taken;
+	for (const auto &s : sessions_) {
+		if (s->id == excludeDeviceId)
+			continue;
+		std::lock_guard<std::mutex> ml(s->metaMutex);
+		if (!s->ndiSourceName.empty())
+			taken.push_back(s->ndiSourceName);
+	}
+	return taken;
+}
+
+std::shared_ptr<CameraSession>
+BridgeEngine::ensureSessionForDevice(const camstream::Device &dev,
+				     bool autoConnect)
+{
+	std::shared_ptr<CameraSession> session;
+	bool isNew = false;
+
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		for (const auto &existing : sessions_) {
+			if (existing->id == dev.id) {
+				session = existing;
+				break;
+			}
+		}
+
+		if (!session) {
+			isNew = true;
+			const std::string devLabel =
+				dev.name.empty() ? dev.ip : dev.name;
+			session = std::make_shared<CameraSession>(
+				[this, devLabel](const std::string &m) {
+					appendLog("[" + devLabel + "] " + m);
+				});
+			session->id = dev.id;
+
+			std::string basePrefix;
+			std::string customName;
+			bool savedMuted = false;
+			{
+				std::lock_guard<std::mutex> sl(stateMutex_);
+				basePrefix = ndiSourceName_;
+				auto itName = customNdiNames_.find(dev.id);
+				if (itName != customNdiNames_.end() &&
+				    !itName->second.empty()) {
+					customName = itName->second;
+				}
+				auto itMute = customMuted_.find(dev.id);
+				if (itMute != customMuted_.end())
+					savedMuted = itMute->second;
+			}
+
+			const std::string desired =
+				!customName.empty()
+					? customName
+					: buildDefaultCameraNdiName(basePrefix,
+								    dev.name);
+			const auto taken = collectTakenNdiNamesLocked(dev.id);
+#ifdef CAMSTREAM_ENABLE_NDI
+			const std::string uniqueNdi =
+				bridge::ndi::Output::disambiguate(desired,
+								  taken);
+#else
+			const std::string uniqueNdi = desired;
+#endif
+			{
+				std::lock_guard<std::mutex> ml(
+					session->metaMutex);
+				session->discoveredName = dev.name;
+				session->ip = dev.ip;
+				session->linkPort = dev.linkPort;
+				session->width = dev.width;
+				session->height = dev.height;
+				session->ndiSourceName = uniqueNdi;
+			}
+			session->audioMuted.store(savedMuted);
+			session->enabled.store(autoConnect);
+
+			sessions_.push_back(session);
+		} else {
+			std::lock_guard<std::mutex> ml(session->metaMutex);
+			if (!dev.name.empty())
+				session->discoveredName = dev.name;
+			if (!dev.ip.empty())
+				session->ip = dev.ip;
+			if (dev.linkPort != 0)
+				session->linkPort = dev.linkPort;
+			if (dev.width > 0)
+				session->width = dev.width;
+			if (dev.height > 0)
+				session->height = dev.height;
+		}
+	}
+
+	if (isNew) {
+		std::string ndiName;
+		{
+			std::lock_guard<std::mutex> ml(session->metaMutex);
+			ndiName = session->ndiSourceName;
+		}
+		appendLog("Camera descoberta: " + session->displayName() +
+			  " (" + dev.ip + ") -> fonte NDI '" + ndiName + "'");
+	}
+
+	if (session->enabled.load() && !session->linkStarted.load() &&
+	    (autoConnect || !isNew)) {
+		startSessionPipeline(session);
+	}
+	return session;
+}
+
+void BridgeEngine::startSessionNdi(const std::shared_ptr<CameraSession> &s)
+{
+#ifdef CAMSTREAM_ENABLE_NDI
+	if (!options_.enableNdi || !running_.load())
+		return;
+
+	// Para a fonte NDI generica de espera assim que a primeira camera real sobe.
+	{
+		std::lock_guard<std::mutex> sl(standbyNdiMutex_);
+		stopStandbyNdiLocked();
+	}
+
+	std::string srcName;
+	{
+		std::lock_guard<std::mutex> ml(s->metaMutex);
+		srcName = s->ndiSourceName;
+	}
+
+	std::lock_guard<std::mutex> lock(s->ndiLifecycleMutex);
+	s->ndi.stop();
+
+	std::weak_ptr<CameraSession> weak = s;
+	bridge::ndi::Output::Callbacks ncb;
+	ncb.onLog = [this, weak](const std::string &m) {
+		if (auto sp = weak.lock())
+			appendLog("[" + sp->displayName() + "] " + m);
+		else
+			appendLog(m);
+	};
+	ncb.onTally = [this, weak](bool program, bool preview) {
+		auto sp = weak.lock();
+		if (!sp || !sp->enabled.load())
+			return;
+		if (static_cast<TallyMode>(tallyMode_.load()) !=
+		    TallyMode::Auto)
+			return;
+		const auto st =
+			program ? camstream::protocol::TallyState::Program
+			: preview ? camstream::protocol::TallyState::Preview
+				  : camstream::protocol::TallyState::Standby;
+		sp->switcherControllingTally.store(program || preview);
+		applyTallyToSession(sp, st, TallySource::Ndi);
+	};
+	ncb.onFirstConsumer = [this, weak] {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
+		sp->decodePaused.store(false);
+		sp->ndi.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30,
+				  1);
+		sp->link.requestKeyframe();
+		appendLog("[" + sp->displayName() +
+			  "] NDI: primeiro consumidor conectado (placeholder + IDR)");
+	};
+
+	const bool ok = s->ndi.start(srcName, ncb);
+	s->ndiAvailable.store(ok);
+	if (ok) {
+		ndiRuntimeKnownAvailable_.store(true);
+	} else {
+		appendLog("[" + s->displayName() +
+			  "] NDI indisponivel; instale o runtime em https://ndi.video");
+	}
+#else
+	s->ndiAvailable.store(false);
+#endif
+}
+
+void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
+{
+	if (!s || !running_.load())
+		return;
+	if (s->linkStarted.exchange(true))
+		return;
+
+	startSessionNdi(s);
+
+	s->linkOpt = camstream::LinkConnection::Options{};
+	s->linkOpt.hello.client = "camstream-bridge";
+	s->linkOpt.hello.maxWidth = bridge::kCanvasW;
+	s->linkOpt.hello.maxHeight = bridge::kCanvasH;
+	s->linkOpt.rcvBufBytes = 256 * 1024;
+	s->linkOpt.noBytesTimeoutMs = 2000;
+	s->linkOpt.backoffMaxSec = 3;
+	s->linkOpt.gradedDelay = true;
+	s->linkOpt.rstOnReconnect = true;
+
+	std::weak_ptr<CameraSession> weak = s;
+	s->linkCb = camstream::LinkConnection::Callbacks{};
+	s->linkCb.onLog = [this, weak](const std::string &m) {
+		if (auto sp = weak.lock())
+			appendLog("[" + sp->displayName() + "] " + m);
+	};
+	s->linkCb.onStateChanged = [this, weak](bool connected) {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
+		appendLog("[" + sp->displayName() + "] " +
+			  (connected ? "Link: conectado ao celular"
+				     : "Link: desconectado (aguardando reconexao)"));
 		if (!connected) {
-			audioPeakSmoothed_.store(0.0f);
+			sp->audioPeakSmoothed.store(0.0f);
 		}
 	};
-	linkCb_.onPlaceholder = [this] {
-		placeholders_++;
-		placeholderOnAir_.store(true);
+	s->linkCb.onPlaceholder = [weak] {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
+		sp->placeholders++;
+		sp->placeholderOnAir.store(true);
 #ifdef CAMSTREAM_ENABLE_NDI
-		if (ndi_.running())
-			ndi_.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()),
-				       30, 1);
+		if (sp->ndi.running())
+			sp->ndi.sendVideo(
+				bridge::makePlaceholderArt(nowSteadyMs()), 30,
+				1);
 #endif
 	};
-	linkCb_.onVideoConfig = [this](const std::vector<std::uint8_t> &cfg,
-				       std::uint64_t,
-				       camstream::protocol::CodecId codec) {
-		std::lock_guard<std::mutex> lock(mediaMutex_);
-		video_.setConfig(cfg, static_cast<int>(codec));
-	};
-	linkCb_.onVideoFrame = [this](const std::vector<std::uint8_t> &frame,
-				      std::uint64_t ptsUs, bool keyframe,
-				      camstream::protocol::CodecId) {
-		videoFrames_++;
-		if (decodePaused_.load())
+	s->linkCb.onVideoConfig = [weak](const std::vector<std::uint8_t> &cfg,
+					 std::uint64_t,
+					 camstream::protocol::CodecId codec) {
+		auto sp = weak.lock();
+		if (!sp)
 			return;
-		std::lock_guard<std::mutex> lock(mediaMutex_);
-		video_.decode(
+		std::lock_guard<std::mutex> lock(sp->mediaMutex);
+		sp->video.setConfig(cfg, static_cast<int>(codec));
+	};
+	s->linkCb.onVideoFrame = [weak](const std::vector<std::uint8_t> &frame,
+					std::uint64_t ptsUs, bool keyframe,
+					camstream::protocol::CodecId) {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
+		sp->videoFrames++;
+		if (sp->decodePaused.load())
+			return;
+		std::lock_guard<std::mutex> lock(sp->mediaMutex);
+		sp->video.decode(
 			frame, static_cast<std::int64_t>(ptsUs), keyframe, true,
-			[this](const bridge::Nv12Frame &canvas) {
-				videoDisplayed_++;
-				hadVideoInSession_.store(true);
-				placeholderOnAir_.store(false);
-				lastFrameMs_.store(nowSteadyMs());
+			[&sp](const bridge::Nv12Frame &canvas) {
+				sp->videoDisplayed++;
+				sp->hadVideoInSession.store(true);
+				sp->placeholderOnAir.store(false);
+				sp->lastFrameMs.store(nowSteadyMs());
 #ifdef CAMSTREAM_ENABLE_NDI
-				if (ndi_.running())
-					ndi_.sendVideo(canvas, 30, 1);
+				if (sp->ndi.running())
+					sp->ndi.sendVideo(canvas, 30, 1);
 #endif
 			});
 	};
-	linkCb_.onAudioConfig = [this](const std::vector<std::uint8_t> &,
-				       std::uint64_t,
-				       camstream::protocol::CodecId codec) {
-		appendLog("audio: config recebida, codec " +
-			  std::to_string(static_cast<int>(codec)));
+	s->linkCb.onAudioConfig = [this, weak](const std::vector<std::uint8_t> &,
+					       std::uint64_t,
+					       camstream::protocol::CodecId codec) {
+		if (auto sp = weak.lock()) {
+			appendLog("[" + sp->displayName() +
+				  "] audio: config recebida, codec " +
+				  std::to_string(static_cast<int>(codec)));
+		}
 	};
-	linkCb_.onAudioFrame = [this](const std::vector<std::uint8_t> &packet,
-				      std::uint64_t,
-				      camstream::protocol::CodecId codec) {
+	s->linkCb.onAudioFrame = [this, weak](const std::vector<std::uint8_t> &packet,
+					      std::uint64_t,
+					      camstream::protocol::CodecId codec) {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
 		if (codec != camstream::protocol::CodecId::Opus) {
-			static std::atomic<bool> logged{false};
-			if (!logged.exchange(true))
-				appendLog("audio: codec nao-Opus (" +
-					  std::to_string(static_cast<int>(codec)) +
+			if (!sp->loggedNonOpus.exchange(true)) {
+				appendLog("[" + sp->displayName() +
+					  "] audio: codec nao-Opus (" +
+					  std::to_string(
+						  static_cast<int>(codec)) +
 					  "), descartando");
+			}
 			return;
 		}
-		audioPackets_++;
-		std::lock_guard<std::mutex> lock(mediaMutex_);
-		const bool ok = audio_.decodeOpus(
-			packet, [this](const float *in, int n) {
+		sp->audioPackets++;
+		std::lock_guard<std::mutex> lock(sp->mediaMutex);
+		const bool ok = sp->audio.decodeOpus(
+			packet, [this, &sp](const float *in, int n) {
 				static thread_local std::vector<float> gained;
 				const std::size_t total =
 					static_cast<std::size_t>(n) * 2;
 				gained.assign(in, in + total);
-				const bool muted = audioMuted_.load();
+				const bool muted = audioMuted_.load() ||
+						   sp->audioMuted.load();
 				const float gainLin =
 					muted ? 0.0f
-					      : dbToLinearGain(audioGainDb_.load());
+					      : dbToLinearGain(
+							audioGainDb_.load());
 				float peak = 0.0f;
 				for (float &v : gained) {
 					v *= gainLin;
@@ -312,132 +663,146 @@ void BridgeEngine::start(const EngineOptions &options)
 					if (av > peak)
 						peak = av;
 				}
-				const float prev = audioPeakSmoothed_.load();
+				const float prev = sp->audioPeakSmoothed.load();
 				const float next =
-					peak > prev ? peak : (prev * 0.85f + peak * 0.15f);
-				audioPeakSmoothed_.store(next);
+					peak > prev
+						? peak
+						: (prev * 0.85f + peak * 0.15f);
+				sp->audioPeakSmoothed.store(next);
 #ifdef CAMSTREAM_ENABLE_NDI
-				if (ndi_.running())
-					ndi_.sendAudio(gained.data(), n);
+				if (sp->ndi.running())
+					sp->ndi.sendAudio(gained.data(), n);
 #endif
 			});
-		if (!ok) {
-			static std::atomic<bool> logged{false};
-			if (!logged.exchange(true))
-				appendLog("audio: decodeOpus falhou");
+		if (!ok && !sp->loggedOpusErr.exchange(true)) {
+			appendLog("[" + sp->displayName() +
+				  "] audio: decodeOpus falhou");
 		}
 	};
-	linkCb_.onStatus = [this](const std::string &json) {
+	s->linkCb.onStatus = [weak](const std::string &json) {
+		auto sp = weak.lock();
+		if (!sp)
+			return;
 		camstream::PhoneStatus parsed;
 		{
-			std::lock_guard<std::mutex> lock(stateMutex_);
-			parsed = phoneStatus_;
+			std::lock_guard<std::mutex> lock(sp->metaMutex);
+			parsed = sp->phoneStatus;
 		}
 		if (camstream::parsePhoneStatus(json, parsed)) {
-			std::lock_guard<std::mutex> lock(stateMutex_);
-			phoneStatus_ = parsed;
+			std::lock_guard<std::mutex> lock(sp->metaMutex);
+			sp->phoneStatus = parsed;
 		}
 	};
 
-#ifdef CAMSTREAM_ENABLE_NDI
-	if (options_.enableNdi) {
-		std::lock_guard<std::mutex> lock(ndiLifecycleMutex_);
-		startNdiLocked(ndiSourceName_);
+	std::string ip;
+	std::uint16_t port = 0;
+	{
+		std::lock_guard<std::mutex> ml(s->metaMutex);
+		ip = s->ip;
+		port = s->linkPort;
 	}
-#endif
-
-	workerThread_ = std::thread(&BridgeEngine::workerLoop, this);
+	s->hadVideoInSession.store(false);
+	s->lastFrameMs.store(0);
+	s->link.setTarget(ip, port, s->id, s->linkCb, s->linkOpt);
+	appendLog("[" + s->displayName() + "] Conectando em " + ip + ":" +
+		  std::to_string(port));
 }
 
-void BridgeEngine::startNdiLocked(const std::string &sourceName)
+void BridgeEngine::stopSessionPipeline(const std::shared_ptr<CameraSession> &s)
 {
-#ifdef CAMSTREAM_ENABLE_NDI
-	ndi_.stop();
-	bridge::ndi::Output::Callbacks ncb;
-	ncb.onLog = [this](const std::string &m) { appendLog(m); };
-	ncb.onTally = [this](bool program, bool preview) {
-		if (static_cast<TallyMode>(tallyMode_.load()) != TallyMode::Auto)
-			return;
-		const auto st =
-			program ? camstream::protocol::TallyState::Program
-			: preview ? camstream::protocol::TallyState::Preview
-				  : camstream::protocol::TallyState::Standby;
-		switcherControllingTally_.store(program || preview);
-		applyTallyToLink(st, TallySource::Ndi);
-	};
-	ncb.onFirstConsumer = [this] {
-		decodePaused_.store(false);
-		ndi_.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30, 1);
-		link_.requestKeyframe();
-		appendLog("NDI: primeiro consumidor conectado (placeholder + IDR)");
-	};
-	const bool ok = ndi_.start(sourceName, ncb);
-	ndiAvailable_.store(ok);
-	if (!ok) {
-		appendLog("NDI indisponivel; instale o runtime em https://ndi.video");
-	}
-#else
-	(void)sourceName;
-	ndiAvailable_.store(false);
-#endif
-}
-
-void BridgeEngine::stop()
-{
-	if (!running_.exchange(false))
+	if (!s)
 		return;
-	if (workerThread_.joinable())
-		workerThread_.join();
-	link_.disconnect();
+	s->linkStarted.store(false);
+	s->link.disconnect();
 #ifdef CAMSTREAM_ENABLE_NDI
 	{
-		std::lock_guard<std::mutex> lock(ndiLifecycleMutex_);
-		ndi_.stop();
+		std::lock_guard<std::mutex> lock(s->ndiLifecycleMutex);
+		s->ndi.stop();
 	}
 #endif
-	camstream::Discovery::instance().stop();
-	ndiAvailable_.store(false);
-	closeLogFile();
+	s->ndiAvailable.store(false);
+	s->placeholderOnAir.store(false);
+	s->hadVideoInSession.store(false);
+	s->currentFps.store(0);
+	s->audioPeakSmoothed.store(0.0f);
+	s->lastAutoTally.store(-1);
+	s->switcherControllingTally.store(false);
+	s->tallyState.store(
+		static_cast<int>(camstream::protocol::TallyState::Standby));
+	s->tallySource.store(static_cast<int>(TallySource::None));
 }
 
-void BridgeEngine::applyTallyToLink(camstream::protocol::TallyState state,
-				    TallySource source)
+void BridgeEngine::applyTallyToSession(const std::shared_ptr<CameraSession> &s,
+				       camstream::protocol::TallyState state,
+				       TallySource source)
 {
-	const int prevState = tallyState_.exchange(static_cast<int>(state));
-	tallySource_.store(static_cast<int>(source));
-	link_.sendTally(state);
+	if (!s)
+		return;
+	const int prevState = s->tallyState.exchange(static_cast<int>(state));
+	s->tallySource.store(static_cast<int>(source));
+	if (s->enabled.load())
+		s->link.sendTally(state);
 	if (prevState != static_cast<int>(state)) {
 		const char *srcLabel =
 			source == TallySource::CorteApi ? "Corte/vMix"
 			: source == TallySource::Ndi    ? "NDI"
 			: source == TallySource::Manual ? "Manual"
 							: "Off";
-		appendLog(std::string("Tally (") + srcLabel + "): " +
-			  tallyName(state));
+		appendLog("[" + s->displayName() + "] Tally (" + srcLabel +
+			  "): " + tallyName(state));
 	}
+}
+
+void BridgeEngine::setCameraManualTally(const std::string &deviceId,
+					camstream::protocol::TallyState state)
+{
+	if (static_cast<TallyMode>(tallyMode_.load()) == TallyMode::Off)
+		return;
+	auto s = findSession(deviceId);
+	if (!s || !s->enabled.load())
+		return;
+	if (static_cast<TallyMode>(tallyMode_.load()) == TallyMode::Auto &&
+	    s->switcherControllingTally.load()) {
+		return;
+	}
+	applyTallyToSession(s, state, TallySource::Manual);
 }
 
 void BridgeEngine::setManualTally(camstream::protocol::TallyState state)
 {
-	if (static_cast<TallyMode>(tallyMode_.load()) == TallyMode::Off)
-		return;
-	if (static_cast<TallyMode>(tallyMode_.load()) == TallyMode::Auto &&
-	    switcherControllingTally_.load()) {
-		return;
+	std::shared_ptr<CameraSession> primary;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		for (const auto &s : sessions_) {
+			if (s->enabled.load()) {
+				primary = s;
+				break;
+			}
+		}
 	}
-	applyTallyToLink(state, TallySource::Manual);
+	if (primary)
+		setCameraManualTally(primary->id, state);
 }
 
 void BridgeEngine::setTallyMode(TallyMode mode)
 {
 	tallyMode_.store(static_cast<int>(mode));
-	lastAutoTally_.store(-1);
-	if (mode == TallyMode::Off) {
-		switcherControllingTally_.store(false);
-		applyTallyToLink(camstream::protocol::TallyState::Standby,
-				 TallySource::None);
-	} else if (mode == TallyMode::Manual) {
-		switcherControllingTally_.store(false);
+
+	std::vector<std::shared_ptr<CameraSession>> copy;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		copy = sessions_;
+	}
+	for (auto &s : copy) {
+		s->lastAutoTally.store(-1);
+		if (mode == TallyMode::Off) {
+			s->switcherControllingTally.store(false);
+			applyTallyToSession(
+				s, camstream::protocol::TallyState::Standby,
+				TallySource::None);
+		} else if (mode == TallyMode::Manual) {
+			s->switcherControllingTally.store(false);
+		}
 	}
 	appendLog(std::string("Modo de tally: ") +
 		  (mode == TallyMode::Auto     ? "Automatico"
@@ -453,6 +818,87 @@ void BridgeEngine::setAudioGainDb(float db)
 void BridgeEngine::setAudioMuted(bool muted)
 {
 	audioMuted_.store(muted);
+}
+
+void BridgeEngine::setCameraAudioMuted(const std::string &deviceId, bool muted)
+{
+	{
+		std::lock_guard<std::mutex> lock(stateMutex_);
+		customMuted_[deviceId] = muted;
+	}
+	if (auto s = findSession(deviceId)) {
+		s->audioMuted.store(muted);
+		appendLog("[" + s->displayName() + "] Audio: " +
+			  (muted ? "MUDO" : "ativo"));
+	}
+}
+
+void BridgeEngine::setCameraEnabled(const std::string &deviceId, bool enabled)
+{
+	auto s = findSession(deviceId);
+	if (!s)
+		return;
+	const bool prev = s->enabled.exchange(enabled);
+	if (prev == enabled)
+		return;
+	if (enabled) {
+		appendLog("[" + s->displayName() + "] Camera ligada");
+		startSessionPipeline(s);
+	} else {
+		appendLog("[" + s->displayName() +
+			  "] Camera desligada (porta Link liberada)");
+		stopSessionPipeline(s);
+	}
+}
+
+void BridgeEngine::setCameraNdiName(const std::string &deviceId,
+				    const std::string &name)
+{
+	std::string clean = name;
+	while (!clean.empty() && (clean.front() == ' ' || clean.front() == '\t'))
+		clean.erase(clean.begin());
+	while (!clean.empty() && (clean.back() == ' ' || clean.back() == '\t'))
+		clean.pop_back();
+	if (clean.empty())
+		return;
+
+	{
+		std::lock_guard<std::mutex> lock(stateMutex_);
+		customNdiNames_[deviceId] = clean;
+	}
+
+	std::shared_ptr<CameraSession> target;
+	std::string uniqueName = clean;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		for (const auto &s : sessions_) {
+			if (s->id == deviceId) {
+				target = s;
+				break;
+			}
+		}
+		if (target) {
+			const auto taken =
+				collectTakenNdiNamesLocked(deviceId);
+#ifdef CAMSTREAM_ENABLE_NDI
+			uniqueName = bridge::ndi::Output::disambiguate(clean,
+								       taken);
+#endif
+			std::lock_guard<std::mutex> ml(target->metaMutex);
+			if (target->ndiSourceName == uniqueName)
+				return;
+			target->ndiSourceName = uniqueName;
+		}
+	}
+
+	if (target) {
+		target->lastAutoTally.store(-1);
+		appendLog("[" + target->displayName() +
+			  "] Renomeando fonte NDI para: " + uniqueName);
+		if (target->enabled.load() && running_.load()) {
+			startSessionNdi(target);
+		}
+	}
 }
 
 void BridgeEngine::setAutoReconnect(bool enabled)
@@ -471,35 +917,25 @@ void BridgeEngine::setNdiSourceName(const std::string &name)
 			return;
 		ndiSourceName_ = clean;
 	}
-	appendLog("Renomeando fonte NDI para: " + clean);
+	appendLog("Prefixo/fonte NDI padrao alterado para: " + clean);
 #ifdef CAMSTREAM_ENABLE_NDI
-	if (running_.load() && options_.enableNdi) {
-		std::lock_guard<std::mutex> lock(ndiLifecycleMutex_);
-		startNdiLocked(clean);
+	if (running_.load() && options_.enableNdi && standbyNdiActive_.load()) {
+		std::lock_guard<std::mutex> lock(standbyNdiMutex_);
+		startStandbyNdiLocked(clean);
 	}
 #endif
 }
 
 void BridgeEngine::selectDeviceById(const std::string &deviceId)
 {
+	if (auto existing = findSession(deviceId)) {
+		setCameraEnabled(deviceId, true);
+		return;
+	}
 	camstream::Device chosen;
 	if (!camstream::Discovery::instance().find(deviceId, chosen))
 		return;
-	{
-		std::lock_guard<std::mutex> lock(stateMutex_);
-		activeDeviceId_ = chosen.id;
-		activeDeviceName_ = chosen.name;
-		activeDeviceIp_ = chosen.ip;
-		activeDevicePort_ = chosen.linkPort;
-		activeWidth_ = chosen.width;
-		activeHeight_ = chosen.height;
-		phoneStatus_ = camstream::PhoneStatus{};
-	}
-	hadVideoInSession_.store(false);
-	lastFrameMs_.store(0);
-	link_.setTarget(chosen.ip, chosen.linkPort, chosen.id, linkCb_, linkOpt_);
-	linkStarted_.store(true);
-	appendLog("Conectando em " + chosen.name + " (" + chosen.ip + ")");
+	ensureSessionForDevice(chosen, true);
 }
 
 void BridgeEngine::addManualDevice(const std::string &ip, std::uint16_t port)
@@ -512,11 +948,11 @@ void BridgeEngine::addManualDevice(const std::string &ip, std::uint16_t port)
 }
 
 #ifdef _WIN32
-int BridgeEngine::pollCorteTally(const std::string &sourceName)
+std::string BridgeEngine::fetchCorteApiXml()
 {
 	SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (s == INVALID_SOCKET)
-		return -1;
+		return {};
 	DWORD timeout = 250;
 	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
 		   reinterpret_cast<const char *>(&timeout), sizeof(timeout));
@@ -537,40 +973,7 @@ int BridgeEngine::pollCorteTally(const std::string &sourceName)
 			body.append(buf, static_cast<std::size_t>(n));
 	}
 	closesocket(s);
-	if (body.empty())
-		return -1;
-
-	auto tagInt = [&](const char *tag) {
-		const std::string open = std::string("<") + tag + ">";
-		const auto p = body.find(open);
-		if (p == std::string::npos)
-			return -1;
-		return std::atoi(body.c_str() + p + open.size());
-	};
-
-	int myInput = -1;
-	std::size_t pos = 0;
-	while ((pos = body.find("<input ", pos)) != std::string::npos) {
-		const auto end = body.find('>', pos);
-		if (end == std::string::npos)
-			break;
-		const std::string tag = body.substr(pos, end - pos);
-		if (tag.find(sourceName) != std::string::npos ||
-		    tag.find("CamStream Bridge") != std::string::npos) {
-			const auto np = tag.find("number=\"");
-			if (np != std::string::npos)
-				myInput = std::atoi(tag.c_str() + np + 8);
-			break;
-		}
-		pos = end;
-	}
-	if (myInput < 0)
-		return 0;
-	if (tagInt("active") == myInput)
-		return 2;
-	if (tagInt("preview") == myInput)
-		return 1;
-	return 0;
+	return body;
 }
 #endif
 
@@ -585,91 +988,144 @@ void BridgeEngine::workerLoop()
 		std::chrono::steady_clock::now() - std::chrono::seconds(2);
 	auto lastCortePoll = std::chrono::steady_clock::now();
 	auto lastStatsTick = std::chrono::steady_clock::now();
-	long lastDisplayed = 0;
 
-	appendLog("CamStream Bridge iniciado — aguardando celular na rede/USB");
+	appendLog("CamStream Bridge multicamera iniciado — aguardando celulares na rede/USB");
 
 	while (running_.load()) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		const auto nowTp = std::chrono::steady_clock::now();
 
-		// 1. Auto-conexao no primeiro celular descoberto (Fase 1/2: 1 camera ativa).
-		if (autoReconnect_.load() && !linkStarted_.load() &&
-		    nowTp - lastDiscoveryCheck >= std::chrono::seconds(1)) {
+		// 1. Auto-descoberta e auto-conexao multicamera (1 sessao por celular).
+		if (nowTp - lastDiscoveryCheck >= std::chrono::seconds(1)) {
 			lastDiscoveryCheck = nowTp;
 			const auto devs =
 				camstream::Discovery::instance().devices();
+			const bool autoConn = autoReconnect_.load();
 			for (const auto &d : devs) {
-				if (options_.preferredDeviceName.empty() ||
-				    d.name.find(options_.preferredDeviceName) !=
-					    std::string::npos) {
-					selectDeviceById(d.id);
-					break;
-				}
+				ensureSessionForDevice(d, autoConn);
 			}
 		}
 
-		// 2. Tally automatico via API XML do Corte/vMix/SMIX (porta 8088).
+		std::vector<std::shared_ptr<CameraSession>> sessionsCopy;
+		{
+			std::lock_guard<std::mutex> lock(sessionsMutex_);
+			sessionsCopy = sessions_;
+		}
+
+		// 2. Tally automatico independente por camera via API XML do Corte/vMix/SMIX (porta 8088).
 #ifdef _WIN32
-		if (wsaOk &&
-		    static_cast<TallyMode>(tallyMode_.load()) == TallyMode::Auto &&
+		if (wsaOk && !sessionsCopy.empty() &&
+		    static_cast<TallyMode>(tallyMode_.load()) ==
+			    TallyMode::Auto &&
 		    nowTp - lastCortePoll >= std::chrono::milliseconds(250)) {
 			lastCortePoll = nowTp;
-			std::string srcName;
+			const std::string xml = fetchCorteApiXml();
+			const CorteApiState api = parseCorteApiXml(xml);
+
+			std::string hostName;
 			{
-				std::lock_guard<std::mutex> lock(stateMutex_);
-				srcName = ndiSourceName_;
+				std::lock_guard<std::mutex> sl(stateMutex_);
+				hostName = computerName_;
 			}
-			const int t = pollCorteTally(srcName);
-			if (t >= 0) {
-				switcherControllingTally_.store(true);
-				if (t != lastAutoTally_.load()) {
-					lastAutoTally_.store(t);
-					const auto ts =
-						t == 2 ? camstream::protocol::
-								 TallyState::Program
-						: t == 1 ? camstream::protocol::
-								   TallyState::Preview
-							 : camstream::protocol::
-								   TallyState::Standby;
-					applyTallyToLink(ts, TallySource::CorteApi);
+
+			for (auto &s : sessionsCopy) {
+				if (!s->enabled.load())
+					continue;
+				std::string srcName;
+				{
+					std::lock_guard<std::mutex> ml(
+						s->metaMutex);
+					srcName = s->ndiSourceName;
 				}
-			} else if (static_cast<TallySource>(tallySource_.load()) ==
-				   TallySource::CorteApi) {
-				switcherControllingTally_.store(false);
+				const std::string fullNdi =
+					hostName + " (" + srcName + ")";
+				const auto res = resolveCorteTallyForSource(
+					api, srcName, fullNdi);
+				if (api.reachable && res.matchedInput) {
+					s->switcherControllingTally.store(true);
+					const int stateInt =
+						static_cast<int>(res.state);
+					if (stateInt !=
+					    s->lastAutoTally.load()) {
+						s->lastAutoTally.store(
+							stateInt);
+						applyTallyToSession(
+							s, res.state,
+							TallySource::CorteApi);
+					}
+				} else if (static_cast<TallySource>(
+						   s->tallySource.load()) ==
+					   TallySource::CorteApi) {
+					s->switcherControllingTally.store(
+						false);
+					if (api.reachable &&
+					    s->lastAutoTally.load() != 0) {
+						s->lastAutoTally.store(0);
+						applyTallyToSession(
+							s,
+							camstream::protocol::
+								TallyState::
+									Standby,
+							TallySource::None);
+					}
+				}
 			}
 		}
 #endif
 
-		// 3. Reenvio continuo do placeholder animado a 10 fps quando sem video ha >500 ms.
+		// 3. Reenvio continuo do placeholder animado a 10 fps por fonte NDI ativa.
 #ifdef CAMSTREAM_ENABLE_NDI
-		if (ndi_.running()) {
-			const int conns = ndi_.connections();
-			decodePaused_.store(conns == 0);
-			const long long nowMs = nowSteadyMs();
-			const long long lastMs = lastFrameMs_.load();
-			const bool stale = (lastMs == 0) || (nowMs - lastMs > 500);
-			placeholderOnAir_.store(stale);
-			if (conns > 0 && stale) {
-				ndi_.sendVideo(bridge::makePlaceholderArt(nowMs),
-					       30, 1);
+		const long long nowMs = nowSteadyMs();
+		if (standbyNdiActive_.load()) {
+			std::lock_guard<std::mutex> lock(standbyNdiMutex_);
+			if (standbyNdi_.running()) {
+				if (standbyNdi_.connections() > 0) {
+					standbyNdi_.sendVideo(
+						bridge::makePlaceholderArt(
+							nowMs),
+						30, 1);
+				}
+				standbyNdi_.sendSilence(480);
 			}
-			if (audioPackets_.load() == 0) {
-				ndi_.sendSilence(480); // 10ms @48kHz
+		}
+		for (auto &s : sessionsCopy) {
+			if (!s->enabled.load() || !s->ndi.running())
+				continue;
+			const int conns = s->ndi.connections();
+			s->decodePaused.store(conns == 0);
+			const long long lastMs = s->lastFrameMs.load();
+			const bool stale =
+				(lastMs == 0) || (nowMs - lastMs > 500);
+			s->placeholderOnAir.store(stale);
+			if (conns > 0 && stale) {
+				s->ndi.sendVideo(
+					bridge::makePlaceholderArt(nowMs), 30,
+					1);
+			}
+			if (s->audioPackets.load() == 0) {
+				s->ndi.sendSilence(480); // 10 ms @48 kHz
 			}
 		}
 #endif
 
-		// 4. Estatisticas 1x/s e decaimento suave do medidor de audio quando sem audio.
+		// 4. Estatisticas 1x/s por camera e decaimento suave do medidor de audio.
 		if (nowTp - lastStatsTick >= std::chrono::seconds(1)) {
 			lastStatsTick = nowTp;
-			const long disp = videoDisplayed_.load();
-			currentFps_.store(static_cast<int>(disp - lastDisplayed));
-			lastDisplayed = disp;
-			audio_.updateCompensation(60.0, clock_.skewPpm());
-			if (!link_.connected()) {
-				audioPeakSmoothed_.store(
-					audioPeakSmoothed_.load() * 0.5f);
+			for (auto &s : sessionsCopy) {
+				if (!s->enabled.load())
+					continue;
+				const long disp = s->videoDisplayed.load();
+				const long prev =
+					s->lastDisplayedForFps.exchange(disp);
+				s->currentFps.store(
+					static_cast<int>(disp - prev));
+				s->audio.updateCompensation(
+					60.0, s->clock.skewPpm());
+				if (!s->link.connected()) {
+					s->audioPeakSmoothed.store(
+						s->audioPeakSmoothed.load() *
+						0.5f);
+				}
 			}
 		}
 	}
@@ -684,136 +1140,128 @@ EngineSnapshot BridgeEngine::snapshot() const
 {
 	EngineSnapshot snap;
 	snap.running = running_.load();
-	snap.ndiAvailable = ndiAvailable_.load();
-#ifdef CAMSTREAM_ENABLE_NDI
-	snap.ndiConnections = ndi_.running() ? ndi_.connections() : 0;
-#endif
 	snap.tallyMode = static_cast<TallyMode>(tallyMode_.load());
 	snap.audioGainDb = audioGainDb_.load();
 	snap.audioMuted = audioMuted_.load();
 	snap.autoReconnect = autoReconnect_.load();
-
-	std::string activeId;
-	std::string activeName;
-	std::string activeIp;
-	std::uint16_t activePort = 0;
-	int activeW = 0;
-	int activeH = 0;
-	camstream::PhoneStatus status;
 	{
 		std::lock_guard<std::mutex> lock(stateMutex_);
 		snap.computerName = computerName_;
 		snap.ndiSourceName = ndiSourceName_;
 		snap.logDir = logDir_;
-		activeId = activeDeviceId_;
-		activeName = activeDeviceName_;
-		activeIp = activeDeviceIp_;
-		activePort = activeDevicePort_;
-		activeW = activeWidth_;
-		activeH = activeHeight_;
-		status = phoneStatus_;
 		snap.recentLogs.assign(logRing_.begin(), logRing_.end());
 	}
 
-	const std::string fullNdi =
-		snap.computerName + " (" + snap.ndiSourceName + ")";
+	std::vector<std::shared_ptr<CameraSession>> sessionsCopy;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		sessionsCopy = sessions_;
+	}
+
 	const long long nowMs = nowSteadyMs();
-	const long long lastMs = lastFrameMs_.load();
-	const bool activeVideoNow =
-		link_.connected() && lastMs > 0 && (nowMs - lastMs <= 1200);
-	const bool phOnAir = placeholderOnAir_.load();
+	bool anyActiveVideoAndConsumed = false;
+	bool anyDroppedPlaceholder = false;
+	bool anyNdiOk = false;
+	int totalNdiConns = 0;
+	int activeCount = 0;
 
-	snap.overallStatus = computeOverallStatus(
-		activeVideoNow, hadVideoInSession_.load(), phOnAir,
-		snap.ndiConnections);
+#ifdef CAMSTREAM_ENABLE_NDI
+	if (ndiRuntimeKnownAvailable_.load())
+		anyNdiOk = true;
+	if (standbyNdiActive_.load())
+		totalNdiConns += standbyNdi_.connections();
+#endif
 
-	const auto discovered = camstream::Discovery::instance().devices();
-	bool includedActive = false;
-
-	for (const auto &d : discovered) {
+	bool primaryAssigned = false;
+	for (const auto &s : sessionsCopy) {
 		CameraSnapshot c;
-		c.id = d.id;
-		c.name = d.name.empty() ? d.ip : d.name;
-		c.ip = d.ip;
-		c.linkPort = d.linkPort;
-		c.width = d.width;
-		c.height = d.height;
-		c.fps = d.fps;
-		c.ndiSourceName = snap.ndiSourceName;
-		c.fullNdiName = fullNdi;
-		c.ndiConnections = snap.ndiConnections;
+		c.id = s->id;
+		c.enabled = s->enabled.load();
+		c.ndiAvailable = s->ndiAvailable.load();
+		if (c.ndiAvailable)
+			anyNdiOk = true;
 
-		if (!activeId.empty() && d.id == activeId) {
-			includedActive = true;
-			c.isPrimary = true;
-			c.connected = link_.connected();
+		camstream::PhoneStatus st;
+		{
+			std::lock_guard<std::mutex> ml(s->metaMutex);
+			c.name = (st.hasStatus = s->phoneStatus.hasStatus) &&
+					 !s->phoneStatus.cameraName.empty()
+					 ? s->phoneStatus.cameraName
+				 : !s->discoveredName.empty()
+					 ? s->discoveredName
+					 : s->ip;
+			c.ip = s->ip;
+			c.linkPort = s->linkPort;
+			c.width = s->width > 0 ? s->width : bridge::kCanvasW;
+			c.height = s->height > 0 ? s->height : bridge::kCanvasH;
+			c.ndiSourceName = s->ndiSourceName;
+			st = s->phoneStatus;
+		}
+		c.fullNdiName =
+			snap.computerName + " (" + c.ndiSourceName + ")";
+
+		if (c.enabled) {
+			activeCount++;
+			if (!primaryAssigned) {
+				c.isPrimary = true;
+				primaryAssigned = true;
+			}
+#ifdef CAMSTREAM_ENABLE_NDI
+			c.ndiConnections =
+				s->ndi.running() ? s->ndi.connections() : 0;
+#endif
+			totalNdiConns += c.ndiConnections;
+
+			const long long lastMs = s->lastFrameMs.load();
+			const bool activeVideoNow =
+				s->link.connected() && lastMs > 0 &&
+				(nowMs - lastMs <= 1200);
+			const bool phOnAir = s->placeholderOnAir.load();
+
+			c.connected = s->link.connected();
 			c.streaming = activeVideoNow;
 			c.placeholderOnAir = phOnAir;
-			c.fps = activeVideoNow ? currentFps_.load() : 0;
-			if (c.width <= 0)
-				c.width = bridge::kCanvasW;
-			if (c.height <= 0)
-				c.height = bridge::kCanvasH;
+			c.fps = activeVideoNow ? s->currentFps.load() : 0;
 			c.estimatedLatencyMs = activeVideoNow ? 225 : -1;
-			c.audioPeakLinear = audioPeakSmoothed_.load();
+			c.audioPeakLinear = s->audioPeakSmoothed.load();
 			c.audioDb = linearPeakToDb(c.audioPeakLinear);
-			c.audioMuted = snap.audioMuted;
-			c.tallyState = static_cast<camstream::protocol::TallyState>(
-				tallyState_.load());
-			c.tallySource = static_cast<TallySource>(tallySource_.load());
-			c.switcherControllingTally = switcherControllingTally_.load();
-			if (status.hasStatus) {
-				if (!status.cameraName.empty())
-					c.name = status.cameraName;
-				c.batteryPct = status.batteryPct;
-				c.charging = status.charging;
-				c.batteryTempTenthsC = status.batteryTempTenthsC;
-				c.thermalStatus = status.thermalStatus;
-				c.lens = status.lens;
-				c.hasStatus = true;
-			}
+			c.cameraMuted = s->audioMuted.load();
+			c.audioMuted = snap.audioMuted || c.cameraMuted;
+			c.tallyState =
+				static_cast<camstream::protocol::TallyState>(
+					s->tallyState.load());
+			c.tallySource =
+				static_cast<TallySource>(s->tallySource.load());
+			c.switcherControllingTally =
+				s->switcherControllingTally.load();
+
+			if (activeVideoNow && c.ndiConnections > 0)
+				anyActiveVideoAndConsumed = true;
+			if (s->hadVideoInSession.load() && phOnAir)
+				anyDroppedPlaceholder = true;
+		} else {
+			c.cameraMuted = s->audioMuted.load();
+			c.audioMuted = true;
 		}
+
+		if (st.hasStatus) {
+			c.batteryPct = st.batteryPct;
+			c.charging = st.charging;
+			c.batteryTempTenthsC = st.batteryTempTenthsC;
+			c.thermalStatus = st.thermalStatus;
+			c.lens = st.lens;
+			c.hasStatus = true;
+		}
+
 		snap.cameras.push_back(std::move(c));
 	}
 
-	// Se o celular ativo sumiu temporariamente do UDP (queda de Wi-Fi),
-	// mantem o cartao visivel indicando reconexao / placeholder no ar.
-	if (!activeId.empty() && !includedActive) {
-		CameraSnapshot c;
-		c.id = activeId;
-		c.name = !status.cameraName.empty() ? status.cameraName
-			 : !activeName.empty()      ? activeName
-						    : activeIp;
-		c.ip = activeIp;
-		c.linkPort = activePort;
-		c.width = activeW > 0 ? activeW : bridge::kCanvasW;
-		c.height = activeH > 0 ? activeH : bridge::kCanvasH;
-		c.fps = activeVideoNow ? currentFps_.load() : 0;
-		c.ndiSourceName = snap.ndiSourceName;
-		c.fullNdiName = fullNdi;
-		c.isPrimary = true;
-		c.connected = link_.connected();
-		c.streaming = activeVideoNow;
-		c.placeholderOnAir = phOnAir;
-		c.estimatedLatencyMs = activeVideoNow ? 225 : -1;
-		c.audioPeakLinear = audioPeakSmoothed_.load();
-		c.audioDb = linearPeakToDb(c.audioPeakLinear);
-		c.audioMuted = snap.audioMuted;
-		c.tallyState = static_cast<camstream::protocol::TallyState>(
-			tallyState_.load());
-		c.tallySource = static_cast<TallySource>(tallySource_.load());
-		c.switcherControllingTally = switcherControllingTally_.load();
-		c.ndiConnections = snap.ndiConnections;
-		if (status.hasStatus) {
-			c.batteryPct = status.batteryPct;
-			c.charging = status.charging;
-			c.batteryTempTenthsC = status.batteryTempTenthsC;
-			c.thermalStatus = status.thermalStatus;
-			c.lens = status.lens;
-			c.hasStatus = true;
-		}
-		snap.cameras.insert(snap.cameras.begin(), std::move(c));
-	}
+	snap.ndiAvailable = anyNdiOk;
+	snap.ndiConnections = totalNdiConns;
+	snap.activeCameraCount = activeCount;
+	snap.overallStatus = computeOverallStatus(
+		anyActiveVideoAndConsumed, anyDroppedPlaceholder,
+		anyDroppedPlaceholder, anyActiveVideoAndConsumed ? 1 : 0);
 
 	return snap;
 }
@@ -822,22 +1270,31 @@ std::string BridgeEngine::exportDiagnosticText() const
 {
 	const auto s = snapshot();
 	std::ostringstream out;
-	out << "CamStream Bridge — Relatorio de Diagnostico\n";
+	out << "CamStream Bridge — Relatorio de Diagnostico (Multicamera)\n";
 	out << "Computador: " << s.computerName << "\n";
-	out << "Fonte NDI: " << s.computerName << " (" << s.ndiSourceName << ")\n";
 	out << "NDI disponivel: " << (s.ndiAvailable ? "sim" : "nao")
-	    << " | Conexoes NDI: " << s.ndiConnections << "\n";
-	out << "Ganho audio: " << s.audioGainDb << " dB | Mute: "
+	    << " | Conexoes NDI totais: " << s.ndiConnections << "\n";
+	out << "Ganho audio global: " << s.audioGainDb << " dB | Mute global: "
 	    << (s.audioMuted ? "sim" : "nao") << "\n";
-	out << "Cameras detectadas: " << s.cameras.size() << "\n";
+	out << "Cameras detectadas: " << s.cameras.size()
+	    << " | Ativas: " << s.activeCameraCount << "\n";
 	for (const auto &c : s.cameras) {
-		out << "  - " << c.name << " (" << c.ip << ":" << c.linkPort << ")"
+		out << "  - " << c.name << " (" << c.ip << ":" << c.linkPort
+		    << ") NDI='" << c.fullNdiName << "'"
+		    << " ativa=" << (c.enabled ? 1 : 0)
 		    << " conectado=" << (c.connected ? 1 : 0)
 		    << " streaming=" << (c.streaming ? 1 : 0)
 		    << " fps=" << c.fps
+		    << " ndiConns=" << c.ndiConnections
+		    << " tally=" << tallyName(c.tallyState)
 		    << " audioDb=" << c.audioDb
+		    << " mudo=" << (c.audioMuted ? 1 : 0)
 		    << " bat=" << c.batteryPct << "%"
-		    << " temp=" << (c.batteryTempTenthsC > -9000 ? (c.batteryTempTenthsC / 10.0) : -1.0) << "C\n";
+		    << " temp="
+		    << (c.batteryTempTenthsC > -9000
+				? (c.batteryTempTenthsC / 10.0)
+				: -1.0)
+		    << "C\n";
 	}
 	out << "\n--- Log recente ---\n";
 	for (const auto &line : s.recentLogs)

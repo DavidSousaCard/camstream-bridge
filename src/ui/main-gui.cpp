@@ -68,6 +68,15 @@ int main(int argc, char **argv)
 	engOpt.autoReconnect = saved.autoReconnect;
 	engOpt.logDir = logsDir.toStdString();
 	engOpt.enableNdi = !parser.isSet(optNoNdi);
+	for (auto it = saved.cameraNdiNames.cbegin();
+	     it != saved.cameraNdiNames.cend(); ++it) {
+		engOpt.cameraNdiNames[it.key().toStdString()] =
+			it.value().toStdString();
+	}
+	for (auto it = saved.cameraMuted.cbegin();
+	     it != saved.cameraMuted.cend(); ++it) {
+		engOpt.cameraMuted[it.key().toStdString()] = it.value();
+	}
 
 	bridge::BridgeEngine engine;
 	engine.start(engOpt);

@@ -140,6 +140,73 @@ int main()
 		       zip[n - 20] == 0x05 && zip[n - 19] == 0x06);
 	}
 
+	// Fase 3: nome NDI padrao por camera + parser XML multicamera do Corte/vMix.
+	{
+		assert(bridge::buildDefaultCameraNdiName("CamStream Bridge",
+							 "Galaxy S23 Ultra") ==
+		       "CamStream - Galaxy S23 Ultra");
+		assert(bridge::buildDefaultCameraNdiName("Igreja", "S22 Ultra") ==
+		       "Igreja - S22 Ultra");
+		assert(bridge::buildDefaultCameraNdiName("CamStream Bridge",
+							 "CamStream Altar") ==
+		       "CamStream Altar");
+		assert(bridge::buildDefaultCameraNdiName("CamStream Bridge",
+							 "Manual") ==
+		       "CamStream Bridge");
+
+		const std::string xml =
+			"<vmix>"
+			"<inputs>"
+			"<input key=\"a\" number=\"1\" type=\"NDI\" "
+			"title=\"NDI - DAVID-EVE (CamStream - S23 Ultra)\" "
+			"shortTitle=\"CamStream - S23 Ultra\">NDI - DAVID-EVE (CamStream - S23 Ultra)</input>"
+			"<input key=\"b\" number=\"2\" type=\"NDI\" "
+			"title=\"NDI - DAVID-EVE (CamStream - S22 Ultra)\" "
+			"shortTitle=\"CamStream - S22 Ultra\">NDI - DAVID-EVE (CamStream - S22 Ultra)</input>"
+			"<input key=\"c\" number=\"3\" type=\"NDI\" "
+			"title=\"NDI - DAVID-EVE (Cam 10)\" shortTitle=\"Cam 10\" />"
+			"<input key=\"d\" number=\"4\" type=\"NDI\" "
+			"title=\"Altar &amp; Som\">Altar &amp; Som</input>"
+			"</inputs>"
+			"<preview>2</preview>"
+			"<active>1</active>"
+			"</vmix>";
+
+		const auto api = bridge::parseCorteApiXml(xml);
+		assert(api.reachable);
+		assert(api.activeInput == 1);
+		assert(api.previewInput == 2);
+		assert(api.inputs.size() == 4);
+
+		const auto rS23 = bridge::resolveCorteTallyForSource(
+			api, "CamStream - S23 Ultra",
+			"DAVID-EVE (CamStream - S23 Ultra)");
+		assert(rS23.matchedInput &&
+		       rS23.state == camstream::protocol::TallyState::Program);
+
+		const auto rS22 = bridge::resolveCorteTallyForSource(
+			api, "CamStream - S22 Ultra",
+			"DAVID-EVE (CamStream - S22 Ultra)");
+		assert(rS22.matchedInput &&
+		       rS22.state == camstream::protocol::TallyState::Preview);
+
+		// Nao pode confundir "Cam 1" com "Cam 10".
+		const auto rCam1 = bridge::resolveCorteTallyForSource(
+			api, "Cam 1", "DAVID-EVE (Cam 1)");
+		assert(!rCam1.matchedInput);
+
+		const auto rCam10 = bridge::resolveCorteTallyForSource(
+			api, "Cam 10", "DAVID-EVE (Cam 10)");
+		assert(rCam10.matchedInput &&
+		       rCam10.state == camstream::protocol::TallyState::Standby);
+
+		// Entidade XML &amp; decodificada corretamente.
+		const auto rAltar = bridge::resolveCorteTallyForSource(
+			api, "Altar & Som", "DAVID-EVE (Altar & Som)");
+		assert(rAltar.matchedInput &&
+		       rAltar.state == camstream::protocol::TallyState::Standby);
+	}
+
 	std::printf("bridge-tests: OK\n");
 	return 0;
 }

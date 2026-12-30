@@ -1,6 +1,7 @@
-/* CamStream Bridge — motor desacoplado da UI (zero dependencia Qt).
- * Roda descoberta, conexao Link, decode, saida NDI e polling Corte/vMix
- * em threads proprias; a UI le apenas snapshots imutaveis (0 ms na midia). */
+/* CamStream Bridge — motor multicamera desacoplado da UI (zero dependencia Qt).
+ * Cada celular descoberto ganha uma sessao propria (LinkConnection + VideoDecoder
+ * + AudioDecoder + Output NDI + Tally independente), sem contendedor de mutex
+ * entre cameras; a UI le apenas snapshots imutaveis a 5 Hz (0 ms na midia). */
 #pragma once
 
 #include <camstream/clock.hpp>
@@ -11,6 +12,7 @@
 
 #include "../media/audio-decoder.hpp"
 #include "../media/video-decoder.hpp"
+#include "corte-tally.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../outputs/ndi/ndi-output.hpp"
 #endif
@@ -18,7 +20,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
+#include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -28,7 +34,7 @@ namespace bridge {
 
 enum class OverallStatus {
 	Waiting,  // AGUARDANDO (ambar): NDI publicado, sem transmissao ativa
-	OnAir,    // NO AR (verde): camera transmitindo e consumida
+	OnAir,    // NO AR (verde): pelo menos uma camera transmitindo e consumida
 	NoSignal, // SEM SINAL (vermelho): transmissao caiu / placeholder no ar apos queda
 };
 
@@ -51,12 +57,14 @@ struct CameraSnapshot {
 	std::string ip;
 	std::uint16_t linkPort = 0;
 	std::string ndiSourceName;
-	std::string fullNdiName; // ex.: DAVID-EVE (CamStream Bridge)
+	std::string fullNdiName; // ex.: DAVID-EVE (CamStream - S23 Ultra)
 
-	bool isPrimary = false;
+	bool isPrimary = false; // mantido p/ compatibilidade (primeira camera ativa)
+	bool enabled = true;    // liga/desliga individual no cartao
 	bool connected = false;
 	bool streaming = false;
 	bool placeholderOnAir = false;
+	bool ndiAvailable = false;
 
 	int width = 0;
 	int height = 0;
@@ -65,7 +73,8 @@ struct CameraSnapshot {
 
 	float audioDb = -60.0f;
 	float audioPeakLinear = 0.0f;
-	bool audioMuted = false;
+	bool audioMuted = false; // efetivo (individual ou global)
+	bool cameraMuted = false; // mute individual desta camera
 
 	int batteryPct = -1;
 	bool charging = false;
@@ -74,7 +83,8 @@ struct CameraSnapshot {
 	std::string lens;
 	bool hasStatus = false;
 
-	camstream::protocol::TallyState tallyState = camstream::protocol::TallyState::Standby;
+	camstream::protocol::TallyState tallyState =
+		camstream::protocol::TallyState::Standby;
 	TallySource tallySource = TallySource::None;
 	bool switcherControllingTally = false;
 	int ndiConnections = 0;
@@ -85,6 +95,7 @@ struct EngineSnapshot {
 	bool running = false;
 	bool ndiAvailable = false;
 	int ndiConnections = 0;
+	int activeCameraCount = 0;
 	std::string computerName;
 	std::string ndiSourceName = "CamStream Bridge";
 	TallyMode tallyMode = TallyMode::Auto;
@@ -107,6 +118,9 @@ struct EngineOptions {
 	bool audioMuted = false;
 	bool autoReconnect = true;
 	std::string logDir;
+	// Overrides persistidos por deviceId (Fase 3 multicamera)
+	std::map<std::string, std::string> cameraNdiNames;
+	std::map<std::string, bool> cameraMuted;
 };
 
 // Funcoes puras testaveis em bridge-tests (sem rede/UI).
@@ -136,6 +150,31 @@ inline OverallStatus computeOverallStatus(bool hasActiveVideo,
 	return OverallStatus::Waiting;
 }
 
+inline std::string buildDefaultCameraNdiName(const std::string &basePrefix,
+					     const std::string &deviceName)
+{
+	std::string dev = deviceName;
+	while (!dev.empty() && (dev.front() == ' ' || dev.front() == '\t'))
+		dev.erase(dev.begin());
+	while (!dev.empty() && (dev.back() == ' ' || dev.back() == '\t'))
+		dev.pop_back();
+
+	const std::string prefix =
+		basePrefix.empty() ? "CamStream Bridge" : basePrefix;
+	if (dev.empty() || dev == "Manual")
+		return prefix;
+
+	// Evita duplicar "CamStream - CamStream ..." caso o celular ja tenha o prefixo.
+	if (dev.find("CamStream") != std::string::npos)
+		return dev;
+
+	if (prefix == "CamStream Bridge")
+		return "CamStream - " + dev;
+	return prefix + " - " + dev;
+}
+
+struct CameraSession;
+
 class BridgeEngine {
 public:
 	BridgeEngine();
@@ -152,6 +191,7 @@ public:
 	std::string exportDiagnosticText() const;
 	bool exportDiagnosticZip(const std::string &zipPath) const;
 
+	// Controles globais
 	void setManualTally(camstream::protocol::TallyState state);
 	void setTallyMode(TallyMode mode);
 	void setAudioGainDb(float db);
@@ -161,72 +201,71 @@ public:
 	void selectDeviceById(const std::string &deviceId);
 	void addManualDevice(const std::string &ip, std::uint16_t port);
 
+	// Controles por camera (Fase 3 multicamera)
+	void setCameraManualTally(const std::string &deviceId,
+				  camstream::protocol::TallyState state);
+	void setCameraAudioMuted(const std::string &deviceId, bool muted);
+	void setCameraEnabled(const std::string &deviceId, bool enabled);
+	void setCameraNdiName(const std::string &deviceId,
+			      const std::string &name);
+
 private:
 	void workerLoop();
 	void appendLog(const std::string &msg);
 	void initLogFile(const std::string &logDir);
 	void closeLogFile();
-	void applyTallyToLink(camstream::protocol::TallyState state,
-			      TallySource source);
-	void startNdiLocked(const std::string &sourceName);
+
+	std::shared_ptr<CameraSession>
+	ensureSessionForDevice(const camstream::Device &dev, bool autoConnect);
+	void startSessionPipeline(const std::shared_ptr<CameraSession> &s);
+	void stopSessionPipeline(const std::shared_ptr<CameraSession> &s);
+	void startSessionNdi(const std::shared_ptr<CameraSession> &s);
+	void applyTallyToSession(const std::shared_ptr<CameraSession> &s,
+				 camstream::protocol::TallyState state,
+				 TallySource source);
+	std::vector<std::string>
+	collectTakenNdiNamesLocked(const std::string &excludeDeviceId) const;
+	std::shared_ptr<CameraSession>
+	findSession(const std::string &deviceId) const;
+
+	void startStandbyNdiLocked(const std::string &sourceName);
+	void stopStandbyNdiLocked();
 	static std::string detectComputerName();
 #ifdef _WIN32
-	int pollCorteTally(const std::string &sourceName);
+	static std::string fetchCorteApiXml();
 #endif
 
 	EngineOptions options_;
 	std::atomic<bool> running_{false};
 	std::thread workerThread_;
 
-	camstream::ClockSync clock_;
-	bridge::VideoDecoder video_;
-	bridge::AudioDecoder audio_;
-	camstream::LinkConnection link_;
-	camstream::LinkConnection::Callbacks linkCb_;
-	camstream::LinkConnection::Options linkOpt_;
-#ifdef CAMSTREAM_ENABLE_NDI
-	bridge::ndi::Output ndi_;
-	std::mutex ndiLifecycleMutex_;
-#endif
-	std::mutex mediaMutex_;
+	// Sessoes independentes por celular (chave = deviceId).
+	mutable std::mutex sessionsMutex_;
+	std::vector<std::shared_ptr<CameraSession>> sessions_;
 
-	// Estado de leitura rapida pela UI (nunca segurado durante I/O ou decode).
+#ifdef CAMSTREAM_ENABLE_NDI
+	// Fonte NDI de espera usada apenas enquanto nenhuma camera foi descoberta.
+	bridge::ndi::Output standbyNdi_;
+	std::mutex standbyNdiMutex_;
+	std::atomic<bool> standbyNdiActive_{false};
+	std::atomic<bool> ndiRuntimeKnownAvailable_{false};
+#endif
+
+	// Estado global leve + overrides + logs.
 	mutable std::mutex stateMutex_;
 	std::string computerName_;
 	std::string ndiSourceName_ = "CamStream Bridge";
-	std::string activeDeviceId_;
-	std::string activeDeviceName_;
-	std::string activeDeviceIp_;
-	std::uint16_t activeDevicePort_ = 0;
-	int activeWidth_ = 0;
-	int activeHeight_ = 0;
-	camstream::PhoneStatus phoneStatus_;
+	std::map<std::string, std::string> customNdiNames_;
+	std::map<std::string, bool> customMuted_;
 	std::deque<std::string> logRing_;
 	std::string logDir_;
 	std::string currentLogFilePath_;
 	std::FILE *logFile_ = nullptr;
 
-	std::atomic<bool> ndiAvailable_{false};
-	std::atomic<bool> decodePaused_{false};
-	std::atomic<bool> linkStarted_{false};
 	std::atomic<bool> autoReconnect_{true};
-	std::atomic<bool> hadVideoInSession_{false};
-	std::atomic<bool> placeholderOnAir_{false};
-	std::atomic<long long> lastFrameMs_{0};
-	std::atomic<long> videoFrames_{0};
-	std::atomic<long> videoDisplayed_{0};
-	std::atomic<long> audioPackets_{0};
-	std::atomic<long> placeholders_{0};
-	std::atomic<int> currentFps_{0};
 	std::atomic<float> audioGainDb_{18.0f};
 	std::atomic<bool> audioMuted_{false};
-	std::atomic<float> audioPeakSmoothed_{0.0f};
 	std::atomic<int> tallyMode_{static_cast<int>(TallyMode::Auto)};
-	std::atomic<int> tallyState_{
-		static_cast<int>(camstream::protocol::TallyState::Standby)};
-	std::atomic<int> tallySource_{static_cast<int>(TallySource::None)};
-	std::atomic<bool> switcherControllingTally_{false};
-	std::atomic<int> lastAutoTally_{-1};
 };
 
 } // namespace bridge

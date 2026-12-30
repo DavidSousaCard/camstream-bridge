@@ -296,11 +296,13 @@ QWidget *MainWindow::buildSettingsTab()
 	nl->addLayout(tallyModeRow);
 
 	auto *ndiNameRow = new QHBoxLayout();
-	auto *lblNdiName = new QLabel("Nome da fonte NDI:", ndiCard);
+	auto *lblNdiName = new QLabel("Prefixo NDI padrão:", ndiCard);
 	lblNdiName->setFixedWidth(130);
 	ndiNameRow->addWidget(lblNdiName);
 
 	editNdiName_ = new QLineEdit(settings_.ndiSourceName, ndiCard);
+	editNdiName_->setToolTip(
+		"Usado como prefixo padrão de novas câmeras. Cada câmera pode ser renomeada individualmente na aba Câmeras.");
 	ndiNameRow->addWidget(editNdiName_, 1);
 
 	btnApplyNdiName_ = new QPushButton("Aplicar", ndiCard);
@@ -544,16 +546,21 @@ void MainWindow::refreshUi()
 	updateTrayState(snap);
 	checkCriticalNotifications(snap);
 
-	// Medidor de audio na aba Configuracoes
+	// Medidor de audio na aba Configuracoes (maior pico entre cameras ativas)
 	if (settingsAudioMeter_) {
 		float peakDb = -60.0f;
+		bool anyUnmuted = false;
 		for (const auto &c : snap.cameras) {
-			if (c.isPrimary) {
-				peakDb = c.audioDb;
-				break;
+			if (!c.enabled)
+				continue;
+			if (!c.audioMuted) {
+				anyUnmuted = true;
+				if (c.audioDb > peakDb)
+					peakDb = c.audioDb;
 			}
 		}
-		settingsAudioMeter_->setLevelDb(peakDb, snap.audioMuted);
+		settingsAudioMeter_->setLevelDb(
+			peakDb, snap.audioMuted || !anyUnmuted);
 	}
 
 	// Atualiza log somente quando ha novas linhas
@@ -572,16 +579,20 @@ void MainWindow::refreshUi()
 
 void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 {
+	const QString camSuffix =
+		snap.activeCameraCount > 1
+			? QString("  •  %1 CÂM").arg(snap.activeCameraCount)
+			: QString();
 	switch (snap.overallStatus) {
 	case OverallStatus::OnAir:
-		lblGlobalStatus_->setText("● NO AR");
+		lblGlobalStatus_->setText("● NO AR" + camSuffix);
 		lblGlobalStatus_->setStyleSheet(
 			"background-color: #1E7A3C; color: #5EE07D; "
 			"border: 1px solid #5EE07D; border-radius: 9px; "
 			"padding: 7px 14px; font-size: 13px; font-weight: 800;");
 		break;
 	case OverallStatus::NoSignal:
-		lblGlobalStatus_->setText("● SEM SINAL");
+		lblGlobalStatus_->setText("● SEM SINAL" + camSuffix);
 		lblGlobalStatus_->setStyleSheet(
 			"background-color: #C81E2B; color: #FFFFFF; "
 			"border: 1px solid #FF6B77; border-radius: 9px; "
@@ -589,8 +600,10 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 		break;
 	case OverallStatus::Waiting:
 	default:
-		lblGlobalStatus_->setText(snap.ndiAvailable ? "● AGUARDANDO"
-							    : "● NDI AUSENTE");
+		lblGlobalStatus_->setText(
+			(snap.ndiAvailable ? QString("● AGUARDANDO")
+					   : QString("● NDI AUSENTE")) +
+			camSuffix);
 		lblGlobalStatus_->setStyleSheet(
 			"background-color: #3B2810; color: #F5A623; "
 			"border: 1px solid #F5A623; border-radius: 9px; "
@@ -607,12 +620,29 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 	while (cameraCards_.size() < snap.cameras.size()) {
 		auto *card = new CameraCard(this);
 		connect(card, &CameraCard::manualTallyClicked, this,
-			[this](camstream::protocol::TallyState state) {
-				engine_.setManualTally(state);
+			[this](const QString &id,
+			       camstream::protocol::TallyState state) {
+				engine_.setCameraManualTally(id.toStdString(),
+							     state);
 			});
-		connect(card, &CameraCard::connectRequested, this,
-			[this](const QString &id) {
-				engine_.selectDeviceById(id.toStdString());
+		connect(card, &CameraCard::muteToggled, this,
+			[this](const QString &id, bool muted) {
+				settings_.cameraMuted.insert(id, muted);
+				engine_.setCameraAudioMuted(id.toStdString(),
+							    muted);
+				persistSettings();
+			});
+		connect(card, &CameraCard::enabledToggled, this,
+			[this](const QString &id, bool enabled) {
+				engine_.setCameraEnabled(id.toStdString(),
+							 enabled);
+			});
+		connect(card, &CameraCard::renameNdiRequested, this,
+			[this](const QString &id, const QString &newName) {
+				settings_.cameraNdiNames.insert(id, newName);
+				engine_.setCameraNdiName(id.toStdString(),
+							 newName.toStdString());
+				persistSettings();
 			});
 		// Insere antes do stretch final
 		cardsLayout_->insertWidget(
@@ -640,7 +670,10 @@ void MainWindow::updateTrayState(const EngineSnapshot &snap)
 	QString tip = "CamStream Bridge — Aguardando celular";
 	if (snap.overallStatus == OverallStatus::OnAir) {
 		ind = TrayIndicator::Green;
-		tip = "CamStream Bridge — NO AR";
+		tip = snap.activeCameraCount > 1
+			      ? QString("CamStream Bridge — NO AR (%1 câmeras)")
+					.arg(snap.activeCameraCount)
+			      : QString("CamStream Bridge — NO AR");
 	} else if (snap.overallStatus == OverallStatus::NoSignal) {
 		ind = TrayIndicator::Red;
 		tip = "CamStream Bridge — SEM SINAL (placeholder no ar)";
@@ -663,26 +696,27 @@ void MainWindow::checkCriticalNotifications(const EngineSnapshot &snap)
 	if (!trayIcon_ || !trayIcon_->supportsMessages())
 		return;
 
-	bool anyStreaming = false;
 	for (const auto &c : snap.cameras) {
-		if (!c.isPrimary)
+		auto &st = alertStates_[c.id];
+		if (!c.enabled) {
+			st.prevStreaming = false;
 			continue;
-		anyStreaming = c.streaming;
+		}
+		const QString camName = QString::fromStdString(c.name);
 		if (c.hasStatus) {
 			if (c.batteryPct >= 0 && c.batteryPct < 12 &&
 			    !c.charging) {
-				if (!alertedLowBat_) {
-					alertedLowBat_ = true;
+				if (!st.alertedLowBat) {
+					st.alertedLowBat = true;
 					trayIcon_->showMessage(
 						"Bateria crítica no celular",
 						QString("%1 está com %2% de bateria.")
-							.arg(QString::fromStdString(
-								     c.name))
+							.arg(camName)
 							.arg(c.batteryPct),
 						QSystemTrayIcon::Warning, 5000);
 				}
 			} else if (c.batteryPct >= 18 || c.charging) {
-				alertedLowBat_ = false;
+				st.alertedLowBat = false;
 			}
 
 			const double tempC = c.batteryTempTenthsC > -9000
@@ -690,30 +724,29 @@ void MainWindow::checkCriticalNotifications(const EngineSnapshot &snap)
 							       10.0
 						     : 0.0;
 			if (tempC >= 45.0) {
-				if (!alertedHighTemp_) {
-					alertedHighTemp_ = true;
+				if (!st.alertedHighTemp) {
+					st.alertedHighTemp = true;
 					trayIcon_->showMessage(
 						"Temperatura alta no celular",
 						QString("%1 atingiu %2 °C.")
-							.arg(QString::fromStdString(
-								     c.name))
+							.arg(camName)
 							.arg(tempC, 0, 'f', 1),
 						QSystemTrayIcon::Warning, 5000);
 				}
 			} else if (tempC > 0.0 && tempC <= 42.0) {
-				alertedHighTemp_ = false;
+				st.alertedHighTemp = false;
 			}
 		}
-	}
 
-	if (prevStreaming_ && !anyStreaming &&
-	    snap.overallStatus == OverallStatus::NoSignal) {
-		trayIcon_->showMessage(
-			"Sinal da câmera interrompido",
-			"Placeholder animado no ar. Aguardando reconexão automática.",
-			QSystemTrayIcon::Warning, 4500);
+		if (st.prevStreaming && !c.streaming && c.placeholderOnAir) {
+			trayIcon_->showMessage(
+				"Sinal da câmera interrompido",
+				QString("%1 caiu — placeholder animado no ar. Aguardando reconexão.")
+					.arg(camName),
+				QSystemTrayIcon::Warning, 4500);
+		}
+		st.prevStreaming = c.streaming;
 	}
-	prevStreaming_ = anyStreaming;
 }
 
 void MainWindow::openLogsFolder()

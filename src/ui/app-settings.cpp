@@ -4,9 +4,12 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileDevice>
 #include <QFileInfo>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTextStream>
 #include <algorithm>
 
@@ -70,6 +73,21 @@ BridgeSettings AppSettingsStore::load()
 	s.autoReconnect = ini.value("connection/auto_reconnect", true).toBool();
 	s.preferredDeviceName =
 		ini.value("connection/preferred_device", "").toString().trimmed();
+
+	const int camCount = ini.beginReadArray("cameras");
+	for (int i = 0; i < camCount; ++i) {
+		ini.setArrayIndex(i);
+		const QString id = ini.value("id").toString().trimmed();
+		if (id.isEmpty())
+			continue;
+		const QString customNdi =
+			ini.value("ndi_name").toString().trimmed();
+		if (!customNdi.isEmpty())
+			s.cameraNdiNames.insert(id, customNdi);
+		if (ini.contains("muted"))
+			s.cameraMuted.insert(id, ini.value("muted", false).toBool());
+	}
+	ini.endArray();
 	return s;
 }
 
@@ -91,6 +109,30 @@ void AppSettingsStore::save(const BridgeSettings &s)
 	ini.setValue("ui/minimize_to_tray", s.minimizeToTray);
 	ini.setValue("connection/auto_reconnect", s.autoReconnect);
 	ini.setValue("connection/preferred_device", s.preferredDeviceName.trimmed());
+
+	QSet<QString> allIds;
+	for (auto it = s.cameraNdiNames.cbegin(); it != s.cameraNdiNames.cend();
+	     ++it) {
+		allIds.insert(it.key());
+	}
+	for (auto it = s.cameraMuted.cbegin(); it != s.cameraMuted.cend(); ++it) {
+		allIds.insert(it.key());
+	}
+	QStringList sortedIds = allIds.values();
+	sortedIds.sort();
+
+	ini.remove("cameras");
+	ini.beginWriteArray("cameras", sortedIds.size());
+	for (int i = 0; i < sortedIds.size(); ++i) {
+		ini.setArrayIndex(i);
+		const QString &id = sortedIds[i];
+		ini.setValue("id", id);
+		if (s.cameraNdiNames.contains(id))
+			ini.setValue("ndi_name", s.cameraNdiNames.value(id));
+		if (s.cameraMuted.contains(id))
+			ini.setValue("muted", s.cameraMuted.value(id));
+	}
+	ini.endArray();
 	ini.sync();
 }
 

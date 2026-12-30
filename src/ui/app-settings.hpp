@@ -4,6 +4,7 @@
 
 #include "../engine/bridge-engine.hpp"
 
+#include <QMap>
 #include <QString>
 
 namespace bridge::ui {
@@ -16,6 +17,9 @@ struct BridgeSettings {
 	bool minimizeToTray = true;
 	bool autoReconnect = true;
 	QString preferredDeviceName;
+	// Overrides por camera (chave = deviceId)
+	QMap<QString, QString> cameraNdiNames;
+	QMap<QString, bool> cameraMuted;
 };
 
 class AppSettingsStore {

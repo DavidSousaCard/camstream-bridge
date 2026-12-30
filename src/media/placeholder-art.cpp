@@ -36,14 +36,9 @@ std::vector<std::uint8_t> decodeB64(const char *s)
 	return out;
 }
 
-const Nv12Frame &art()
+Nv12Frame decodeArtOnce()
 {
-	static Nv12Frame frame;
-	static bool tried = false;
-	if (tried)
-		return frame;
-	tried = true;
-	frame = makePlaceholder(); // fallback barras
+	Nv12Frame frame = makePlaceholder(); // fallback barras
 #ifdef CAMSTREAM_HAVE_FFMPEG
 	const std::vector<std::uint8_t> jpg =
 		decodeB64(kPlaceholderJpegB64);
@@ -89,6 +84,13 @@ const Nv12Frame &art()
 	av_packet_free(&pkt);
 	avcodec_free_context(&ctx);
 #endif
+	return frame;
+}
+
+const Nv12Frame &art()
+{
+	// Inicializacao thread-safe garantida pelo padrao C++11 (multicamera).
+	static const Nv12Frame frame = decodeArtOnce();
 	return frame;
 }
 

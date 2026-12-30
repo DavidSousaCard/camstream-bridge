@@ -19,6 +19,8 @@
 #include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace bridge::ui {
@@ -56,14 +58,18 @@ private:
 	void quitApplication();
 	void persistSettings();
 
+	struct CameraAlertState {
+		bool prevStreaming = false;
+		bool alertedLowBat = false;
+		bool alertedHighTemp = false;
+	};
+
 	BridgeEngine &engine_;
 	BridgeSettings settings_;
 	QString logsDir_;
 	bool forceQuit_ = false;
 	TrayIndicator lastTrayIndicator_ = TrayIndicator::Gray;
-	bool prevStreaming_ = false;
-	bool alertedLowBat_ = false;
-	bool alertedHighTemp_ = false;
+	std::unordered_map<std::string, CameraAlertState> alertStates_;
 	std::size_t lastLogCount_ = 0;
 
 	// Cabecalho

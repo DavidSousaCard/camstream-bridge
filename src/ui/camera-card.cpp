@@ -1,4 +1,4 @@
-/* CamStream Bridge — implementacao do cartao de camera. */
+/* CamStream Bridge — implementacao do cartao multicamera. */
 #include "camera-card.hpp"
 
 #include "theme.hpp"
@@ -6,6 +6,8 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QPainter>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -64,15 +66,25 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	root->setContentsMargins(16, 14, 16, 14);
 	root->setSpacing(10);
 
-	// Linha 1: Nome da camera + Selo de Tally
+	// Linha 1: Nome da camera + Renomear NDI + Placeholder + Selo de Tally
 	auto *topRow = new QHBoxLayout();
-	topRow->setSpacing(10);
+	topRow->setSpacing(8);
 	lblName_ = new QLabel("Câmera", this);
 	lblName_->setStyleSheet(
 		"font-size: 16px; font-weight: 800; color: #F2EEF8;");
-	topRow->addWidget(lblName_, 1);
+	topRow->addWidget(lblName_);
 
-	lblPlaceholderBadge_ = new QLabel("PLACEHOLDER ANIMADO NO AR", this);
+	btnRename_ = new QPushButton("Renomear", this);
+	btnRename_->setCursor(Qt::PointingHandCursor);
+	btnRename_->setToolTip("Alterar o nome da fonte NDI desta câmera");
+	btnRename_->setStyleSheet(
+		"padding: 3px 8px; font-size: 11px; color: #B8AEC9;");
+	connect(btnRename_, &QPushButton::clicked, this,
+		&CameraCard::promptRenameNdi);
+	topRow->addWidget(btnRename_);
+	topRow->addStretch(1);
+
+	lblPlaceholderBadge_ = new QLabel("PLACEHOLDER NO AR", this);
 	lblPlaceholderBadge_->setObjectName("BadgeLabel");
 	lblPlaceholderBadge_->setStyleSheet(
 		"background-color: #3B2810; color: #F5A623; "
@@ -86,9 +98,9 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	topRow->addWidget(lblTallyBadge_);
 	root->addLayout(topRow);
 
-	// Linha 2: Info tecnica + nivel de audio com mini-medidor
+	// Linha 2: Info tecnica + nivel de audio com mini-medidor + mute individual
 	auto *techRow = new QHBoxLayout();
-	techRow->setSpacing(10);
+	techRow->setSpacing(8);
 	lblTechLine_ = new QLabel("Aguardando dados...", this);
 	lblTechLine_->setObjectName("MutedLabel");
 	techRow->addWidget(lblTechLine_, 1);
@@ -99,6 +111,15 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 
 	audioMeter_ = new MiniAudioMeter(this);
 	techRow->addWidget(audioMeter_);
+
+	btnMuteCam_ = new QPushButton("Mudo", this);
+	btnMuteCam_->setCursor(Qt::PointingHandCursor);
+	btnMuteCam_->setToolTip("Silenciar o áudio apenas desta câmera");
+	connect(btnMuteCam_, &QPushButton::clicked, this, [this] {
+		emit muteToggled(QString::fromStdString(deviceId_),
+				 !lastCameraMuted_);
+	});
+	techRow->addWidget(btnMuteCam_);
 	root->addLayout(techRow);
 
 	// Linha 3: Bateria + Temperatura
@@ -144,7 +165,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	ndiRow->addWidget(btnCopyNdi_);
 	root->addLayout(ndiRow);
 
-	// Linha 5: Botoes de Tally manual + status do switcher / seletor
+	// Linha 5: Botoes de Tally manual + status do switcher + Ligar/Desligar camera
 	auto *tallyRow = new QHBoxLayout();
 	tallyRow->setSpacing(8);
 
@@ -159,13 +180,19 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 		btn->setCursor(Qt::PointingHandCursor);
 
 	connect(btnProgram_, &QPushButton::clicked, this, [this] {
-		emit manualTallyClicked(camstream::protocol::TallyState::Program);
+		emit manualTallyClicked(
+			QString::fromStdString(deviceId_),
+			camstream::protocol::TallyState::Program);
 	});
 	connect(btnPreview_, &QPushButton::clicked, this, [this] {
-		emit manualTallyClicked(camstream::protocol::TallyState::Preview);
+		emit manualTallyClicked(
+			QString::fromStdString(deviceId_),
+			camstream::protocol::TallyState::Preview);
 	});
 	connect(btnStandby_, &QPushButton::clicked, this, [this] {
-		emit manualTallyClicked(camstream::protocol::TallyState::Standby);
+		emit manualTallyClicked(
+			QString::fromStdString(deviceId_),
+			camstream::protocol::TallyState::Standby);
 	});
 
 	tallyRow->addWidget(btnProgram_);
@@ -177,14 +204,15 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblTallyHint_->setStyleSheet("color: #B8AEC9; font-size: 12px;");
 	tallyRow->addWidget(lblTallyHint_, 1);
 
-	btnSelectCam_ = new QPushButton("Usar esta câmera", this);
-	btnSelectCam_->setObjectName("AccentButton");
-	btnSelectCam_->setCursor(Qt::PointingHandCursor);
-	btnSelectCam_->setVisible(false);
-	connect(btnSelectCam_, &QPushButton::clicked, this, [this] {
-		emit connectRequested(QString::fromStdString(deviceId_));
+	btnTogglePower_ = new QPushButton("Desligar", this);
+	btnTogglePower_->setCursor(Qt::PointingHandCursor);
+	btnTogglePower_->setToolTip(
+		"Desconectar ou reconectar apenas esta câmera");
+	connect(btnTogglePower_, &QPushButton::clicked, this, [this] {
+		emit enabledToggled(QString::fromStdString(deviceId_),
+				    !lastEnabled_);
 	});
-	tallyRow->addWidget(btnSelectCam_);
+	tallyRow->addWidget(btnTogglePower_);
 	root->addLayout(tallyRow);
 }
 
@@ -201,17 +229,62 @@ void CameraCard::copyNdiName()
 	});
 }
 
+void CameraCard::promptRenameNdi()
+{
+	if (deviceId_.empty())
+		return;
+	bool ok = false;
+	const QString current =
+		lastNdiSourceName_.isEmpty() ? lblName_->text() : lastNdiSourceName_;
+	const QString text = QInputDialog::getText(
+		this, "Renomear fonte NDI da câmera",
+		"Nome da fonte NDI no switcher (Corte / vMix / SMIX / OBS):",
+		QLineEdit::Normal, current, &ok);
+	const QString trimmed = text.trimmed();
+	if (ok && !trimmed.isEmpty() && trimmed != lastNdiSourceName_) {
+		emit renameNdiRequested(QString::fromStdString(deviceId_),
+					trimmed);
+	}
+}
+
 void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 				    TallyMode tallyMode)
 {
 	deviceId_ = cam.id;
+	lastEnabled_ = cam.enabled;
+	lastCameraMuted_ = cam.cameraMuted;
+	lastNdiSourceName_ = QString::fromStdString(cam.ndiSourceName);
 	lblName_->setText(QString::fromStdString(cam.name));
 
+	// Borda de destaque para leitura a 2 metros (Program=vermelho, Preview=verde)
+	int borderState = 0;
+	if (cam.enabled) {
+		if (cam.tallyState == camstream::protocol::TallyState::Program)
+			borderState = 2;
+		else if (cam.tallyState ==
+			 camstream::protocol::TallyState::Preview)
+			borderState = 1;
+	}
+	if (borderState != lastCardBorderState_) {
+		lastCardBorderState_ = borderState;
+		if (borderState == 2) {
+			setStyleSheet(
+				"QFrame#CameraCard { background-color: #1E1730; "
+				"border: 2px solid #C81E2B; border-radius: 10px; }");
+		} else if (borderState == 1) {
+			setStyleSheet(
+				"QFrame#CameraCard { background-color: #1E1730; "
+				"border: 2px solid #1E7A3C; border-radius: 10px; }");
+		} else {
+			setStyleSheet("");
+		}
+	}
+
 	// Selo de Tally
-	if (!cam.isPrimary) {
-		lblTallyBadge_->setText("DISPONÍVEL");
+	if (!cam.enabled) {
+		lblTallyBadge_->setText("DESLIGADA");
 		lblTallyBadge_->setStyleSheet(
-			"background-color: #2C2440; color: #B8AEC9; "
+			"background-color: #2C2440; color: #8E84A3; "
 			"border-radius: 8px; padding: 4px 10px; "
 			"font-size: 11px; font-weight: 800;");
 	} else {
@@ -242,16 +315,16 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	}
 
 	// Indicador de placeholder animado no ar
-	lblPlaceholderBadge_->setVisible(cam.isPrimary && cam.placeholderOnAir);
+	lblPlaceholderBadge_->setVisible(cam.enabled && cam.placeholderOnAir);
 
-	// Linha tecnica: IP, resolucao/fps, latencia estimada
+	// Linha tecnica: IP, resolucao/fps, latencia estimada, receptores NDI
 	const QString resStr =
 		(cam.width > 0 && cam.height > 0)
 			? QString("%1×%2").arg(cam.width).arg(cam.height)
 			: QString("1920×1080");
-	const QString fpsStr = cam.streaming
-				       ? QString("%1 fps").arg(cam.fps)
-				       : QString("sem vídeo");
+	const QString fpsStr = !cam.enabled   ? QString("desligada")
+			       : cam.streaming ? QString("%1 fps").arg(cam.fps)
+					       : QString("sem vídeo");
 	const QString latStr =
 		cam.estimatedLatencyMs > 0
 			? QString("~%1 ms").arg(cam.estimatedLatencyMs)
@@ -262,11 +335,19 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	if (!cam.lens.empty())
 		tech += QString("  •  lente %1")
 				.arg(QString::fromStdString(cam.lens));
+	if (cam.enabled && cam.ndiConnections > 0)
+		tech += QString("  •  NDI: %1").arg(cam.ndiConnections);
 	lblTechLine_->setText(tech);
 
-	// Audio dB + mini-medidor
-	if (!cam.isPrimary) {
-		lblAudioDb_->setText("Áudio: inativo");
+	// Audio dB + mini-medidor + botao Mute individual
+	btnMuteCam_->setEnabled(cam.enabled);
+	btnMuteCam_->setText(cam.cameraMuted ? "Mutado" : "Mudo");
+	btnMuteCam_->setStyleSheet(
+		cam.cameraMuted
+			? "background-color: #C81E2B; color: #FFFFFF; padding: 4px 10px;"
+			: "padding: 4px 10px;");
+	if (!cam.enabled) {
+		lblAudioDb_->setText("Áudio: desligado");
 		audioMeter_->setLevelDb(-60.0f, true);
 	} else if (cam.audioMuted) {
 		lblAudioDb_->setText("Áudio: MUDO");
@@ -327,9 +408,9 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		barBattery_->setFormat("—");
 		barBattery_->setStyleSheet("");
 		lblHealthText_->setText(
-			cam.isPrimary
+			cam.enabled
 				? "Aguardando telemetria (bateria/temperatura)"
-				: "Conecte para ler bateria e temperatura");
+				: "Câmera desligada (porta Link livre para OBS)");
 		lblHealthText_->setStyleSheet("color: #B8AEC9;");
 	}
 
@@ -337,14 +418,20 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	lastFullNdiName_ = QString::fromStdString(cam.fullNdiName);
 	lblNdiName_->setText(lastFullNdiName_);
 
-	// Botoes de Tally manual vs switcher no comando
-	const bool showManualControls = cam.isPrimary;
-	btnProgram_->setVisible(showManualControls);
-	btnPreview_->setVisible(showManualControls);
-	btnStandby_->setVisible(showManualControls);
-	btnSelectCam_->setVisible(!cam.isPrimary);
+	// Botao Ligar / Desligar individual
+	btnTogglePower_->setText(cam.enabled ? "Desligar" : "Ligar");
+	btnTogglePower_->setObjectName(cam.enabled ? "" : "AccentButton");
+	btnTogglePower_->setStyleSheet(
+		cam.enabled
+			? ""
+			: "background-color: #F5A623; color: #14101D; border: none;");
 
-	if (showManualControls) {
+	// Botoes de Tally manual vs switcher no comando
+	btnProgram_->setVisible(cam.enabled);
+	btnPreview_->setVisible(cam.enabled);
+	btnStandby_->setVisible(cam.enabled);
+
+	if (cam.enabled) {
 		const bool lockedBySwitcher =
 			(tallyMode == TallyMode::Auto &&
 			 cam.switcherControllingTally);
@@ -355,7 +442,6 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		btnPreview_->setEnabled(!disabled);
 		btnStandby_->setEnabled(!disabled);
 
-		// Destaque visual do estado ativo nos botoes
 		const bool isPgm = cam.tallyState ==
 				   camstream::protocol::TallyState::Program;
 		const bool isPrv = cam.tallyState ==
@@ -390,7 +476,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		}
 	} else {
 		lblTallyHint_->setText(
-			"Multicâmera simultânea entra na Fase 3.");
+			"Desligada — clique em Ligar para retomar NDI.");
 	}
 }
 
