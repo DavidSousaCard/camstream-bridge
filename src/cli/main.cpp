@@ -35,6 +35,13 @@ namespace {
 std::atomic<bool> gRunning{true};
 void onSignal(int) { gRunning = false; }
 
+long long nowSteadyMs()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		       std::chrono::steady_clock::now().time_since_epoch())
+		.count();
+}
+
 void logLine(const std::string &m)
 {
 	std::fprintf(stderr, "[bridge] %s\n", m.c_str());
@@ -206,7 +213,7 @@ int main(int argc, char **argv)
 		};
 		ncb.onFirstConsumer = [&] {
 			decodePaused = false;
-			ndi.sendVideo(bridge::makePlaceholderArt(0), 30, 1);
+			ndi.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30, 1);
 			link.requestKeyframe();
 			logLine("NDI: primeiro consumidor, placeholder+IDR");
 		};
@@ -222,7 +229,7 @@ int main(int argc, char **argv)
 		stats.placeholders++;
 #ifdef CAMSTREAM_ENABLE_NDI
 		if (ndi.running())
-			ndi.sendVideo(bridge::makePlaceholderArt(0), 30, 1);
+			ndi.sendVideo(bridge::makePlaceholderArt(nowSteadyMs()), 30, 1);
 #endif
 	};
 	cb.onVideoConfig = [&](const std::vector<std::uint8_t> &cfg,
@@ -311,27 +318,6 @@ int main(int argc, char **argv)
 			std::to_string(st.batteryTempTenthsC / 10) + "C");
 	};
 
-	// Escolhe o dispositivo (nome contem, ou o primeiro).
-	camstream::Device target;
-	for (int tries = 0; tries < 30 && gRunning; tries++) {
-		for (const auto &d : discovery.devices()) {
-			if (deviceName.empty() ||
-			    d.name.find(deviceName) != std::string::npos) {
-				target = d;
-				break;
-			}
-		}
-		if (!target.ip.empty())
-			break;
-		std::this_thread::sleep_for(std::chrono::seconds(1));
-	}
-	if (target.ip.empty()) {
-		logLine("nenhum celular encontrado (use --list/--ip)");
-		discovery.stop();
-		return 1;
-	}
-	logLine("conectando em " + target.name + " " + target.ip);
-
 	// Opcoes do Bridge: politica nova ligada (core opt-in).
 	camstream::LinkConnection::Options opt;
 	opt.hello.client = "camstream-bridge";
@@ -342,16 +328,37 @@ int main(int argc, char **argv)
 	opt.backoffMaxSec = 3;
 	opt.gradedDelay = true;
 	opt.rstOnReconnect = true;
-	link.setTarget(target.ip, target.linkPort, target.id, cb, opt);
 
-	// Loop de stats/soak: 1 linha/s, silencio PCM sem audio.
+	// Loop principal: nunca bloqueia o startup esperando celular,
+	// garantindo placeholder animado continuo desde o primeiro consumidor NDI.
+	camstream::Device target;
+	bool linkStarted = false;
+	auto lastDiscoveryTry = std::chrono::steady_clock::now() - std::chrono::seconds(2);
 	auto lastStats = std::chrono::steady_clock::now();
 	long lastDisplayed = 0;
+	logLine("aguardando celular (use --list/--ip para configurar manualmente)");
 	logLine("tally manual: [p]rogram [v]preview [s]tandby");
 	int lastCorteTally = -1;
 	auto lastCortePoll = std::chrono::steady_clock::now();
 	while (gRunning) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		if (!linkStarted &&
+		    std::chrono::steady_clock::now() - lastDiscoveryTry >=
+			    std::chrono::seconds(1)) {
+			lastDiscoveryTry = std::chrono::steady_clock::now();
+			for (const auto &d : discovery.devices()) {
+				if (deviceName.empty() ||
+				    d.name.find(deviceName) != std::string::npos) {
+					target = d;
+					break;
+				}
+			}
+			if (!target.ip.empty()) {
+				logLine("conectando em " + target.name + " " + target.ip);
+				link.setTarget(target.ip, target.linkPort, target.id, cb, opt);
+				linkStarted = true;
+			}
+		}
 #ifdef _WIN32
 		if (std::chrono::steady_clock::now() - lastCortePoll >=
 		    std::chrono::milliseconds(250)) {
