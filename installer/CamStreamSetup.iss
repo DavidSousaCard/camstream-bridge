@@ -34,8 +34,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
 OutputBaseFilename=CamStream-Setup-{#MyAppVersion}
-Compression=lzma2/ultra64
-SolidCompression=yes
+Compression=lzma2/max
+SolidCompression=no
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
@@ -59,7 +59,8 @@ Name: "startup"; Description: "Iniciar o CamStream Bridge com o Windows"; Compon
 
 [Files]
 ; Bridge: pasta do programa
-Source: "{#PayloadDir}\bridge\*"; DestDir: "{app}\Bridge"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: bridge
+Source: "{#PayloadDir}\bridge\camstream-bridge.exe"; DestDir: "{app}\Bridge"; Flags: ignoreversion; Components: bridge
+Source: "{#PayloadDir}\bridge\*.dll"; DestDir: "{app}\Bridge"; Flags: ignoreversion; Components: bridge
 Source: "LICENCA.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; Link: ProgramData (layout conforme versao do OBS)
 Source: "{#PayloadDir}\link\camstream-link.dll"; DestDir: "{commonappdata}\obs-studio\plugins\camstream-link"; Flags: ignoreversion; Components: link; Check: UseNewLayout
@@ -117,12 +118,8 @@ begin
 end;
 
 function ObsIsRunning(): Boolean;
-var
-  ResultCode: Integer;
 begin
-  Result := Exec(ExpandConstant('{cmd}'),
-    '/C tasklist /FI "IMAGENAME eq obs64.exe" /NH | find /I "obs64.exe" >nul',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  Result := CheckForMutexes('OBS Studio');
 end;
 
 function InitializeSetup(): Boolean;
@@ -143,29 +140,7 @@ begin
   end;
 end;
 
-procedure SetFirewallRule(CreateRule: Boolean);
-var
-  ResultCode: Integer;
-begin
-  Exec(ExpandConstant('{sys}\netsh.exe'),
-    'advfirewall firewall delete rule name="CamStream Discovery (UDP 47810)"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  if CreateRule then
-    Exec(ExpandConstant('{sys}\netsh.exe'),
-      'advfirewall firewall add rule name="CamStream Discovery (UDP 47810)" ' +
-      'dir=in action=allow protocol=UDP localport=47810 ' +
-      'profile=private enable=yes',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-    SetFirewallRule(True);
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usPostUninstall then
-    SetFirewallRule(False);
-end;
+{ Sem regra de firewall no instalador: o Windows pede permissao na
+  primeira execucao do Bridge, como qualquer programa de rede.
+  Criar regra via netsh e comportamento que levanta suspeita do
+  Defender em instalador sem assinatura. }
