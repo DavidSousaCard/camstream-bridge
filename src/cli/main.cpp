@@ -10,6 +10,7 @@
 #include <camstream/status.hpp>
 
 #include "../media/audio-decoder.hpp"
+#include "../media/placeholder-art.hpp"
 #include "../media/video-decoder.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../outputs/ndi/ndi-output.hpp"
@@ -205,7 +206,7 @@ int main(int argc, char **argv)
 		};
 		ncb.onFirstConsumer = [&] {
 			decodePaused = false;
-			ndi.sendVideo(bridge::makePlaceholder(), 30, 1);
+			ndi.sendVideo(bridge::makePlaceholderArt(0), 30, 1);
 			link.requestKeyframe();
 			logLine("NDI: primeiro consumidor, placeholder+IDR");
 		};
@@ -221,7 +222,7 @@ int main(int argc, char **argv)
 		stats.placeholders++;
 #ifdef CAMSTREAM_ENABLE_NDI
 		if (ndi.running())
-			ndi.sendVideo(bridge::makePlaceholder(), 30, 1);
+			ndi.sendVideo(bridge::makePlaceholderArt(0), 30, 1);
 #endif
 	};
 	cb.onVideoConfig = [&](const std::vector<std::uint8_t> &cfg,
@@ -400,11 +401,10 @@ int main(int argc, char **argv)
 						.time_since_epoch())
 					.count();
 			if (!decodePaused &&
-			    nowMs - lastFrameMs > 500) {
-				static const bridge::Nv12Frame ph =
-					bridge::makePlaceholder();
-				ndi.sendVideo(ph, 30, 1);
-			}
+			    nowMs - lastFrameMs > 500)
+				ndi.sendVideo(
+					bridge::makePlaceholderArt(nowMs),
+					30, 1);
 			if (stats.audioPackets == 0)
 				ndi.sendSilence(480); // 10ms @48kHz
 		}

@@ -25,7 +25,8 @@ find_library(SWRESAMPLE_LIB swresample HINTS "${FFMPEG_DIR}/lib" "${FFMPEG_DIR}/
 
 add_library(bridge-media
   src/media/video-decoder.cpp
-  src/media/audio-decoder.cpp)
+  src/media/audio-decoder.cpp
+  src/media/placeholder-art.cpp)
 target_include_directories(bridge-media PUBLIC include)
 target_link_libraries(bridge-media PUBLIC camstream::core)
 if(AVCODEC_INCLUDE AND AVCODEC_LIB AND AVUTIL_LIB AND SWRESAMPLE_LIB)
