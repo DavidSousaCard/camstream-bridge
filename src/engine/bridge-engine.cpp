@@ -121,6 +121,7 @@ struct CameraSession {
 	std::atomic<bool> audioMuted{false};
 	std::atomic<long long> lastFrameMs{0};
 	std::atomic<long long> lastPlaceholderSendMs{0};
+	std::atomic<long long> lastSeenMs{0};
 	std::atomic<long> videoFrames{0};
 	std::atomic<long> lastRxVideoForWatchdog{0};
 	std::atomic<int> stalledVideoTicks{0};
@@ -426,9 +427,11 @@ BridgeEngine::ensureSessionForDevice(const camstream::Device &dev,
 			}
 			session->audioMuted.store(savedMuted);
 			session->enabled.store(autoConnect);
+			session->lastSeenMs.store(nowSteadyMs());
 
 			sessions_.push_back(session);
 		} else {
+			session->lastSeenMs.store(nowSteadyMs());
 			std::lock_guard<std::mutex> ml(session->metaMutex);
 			if (!dev.name.empty())
 				session->discoveredName = dev.name;
@@ -557,12 +560,17 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		auto sp = weak.lock();
 		if (!sp)
 			return;
+		sp->lastSeenMs.store(nowSteadyMs());
 		appendLog("[" + sp->displayName() + "] " +
 			  (connected ? "Link: conectado ao celular"
 				     : "Link: desconectado (aguardando reconexao)"));
 		if (!connected) {
 			sp->audioPeakSmoothed.store(0.0f);
 			sp->stalledVideoTicks.store(0);
+			{
+				std::lock_guard<std::mutex> ml(sp->metaMutex);
+				sp->phoneStatus = camstream::PhoneStatus{};
+			}
 			std::lock_guard<std::mutex> lock(sp->mediaMutex);
 			sp->video.reset();
 		}
@@ -997,14 +1005,45 @@ void BridgeEngine::workerLoop()
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		const auto nowTp = std::chrono::steady_clock::now();
 
-		// 1. Auto-descoberta e auto-conexao multicamera (1 sessao por celular).
+		// 1. Auto-descoberta, auto-conexao e remocao de cameras cujo app foi fechado.
 		if (nowTp - lastDiscoveryCheck >= std::chrono::seconds(1)) {
 			lastDiscoveryCheck = nowTp;
 			const auto devs =
 				camstream::Discovery::instance().devices();
 			const bool autoConn = autoReconnect_.load();
+			const long long nowMsDisc = nowSteadyMs();
 			for (const auto &d : devs) {
 				ensureSessionForDevice(d, autoConn);
+			}
+
+			// Remove sessoes desconectadas que sumiram da descoberta UDP ha >= 8s
+			// (ex.: usuario fechou o CamStream Pro no celular).
+			std::vector<std::shared_ptr<CameraSession>> staleSessions;
+			{
+				std::lock_guard<std::mutex> lock(sessionsMutex_);
+				for (auto it = sessions_.begin();
+				     it != sessions_.end();) {
+					auto &s = *it;
+					if (s->link.connected()) {
+						s->lastSeenMs.store(nowMsDisc);
+						++it;
+						continue;
+					}
+					const long long lastSeen =
+						s->lastSeenMs.load();
+					if (lastSeen > 0 &&
+					    nowMsDisc - lastSeen >= 8000) {
+						staleSessions.push_back(s);
+						it = sessions_.erase(it);
+					} else {
+						++it;
+					}
+				}
+			}
+			for (auto &s : staleSessions) {
+				appendLog("[" + s->displayName() +
+					  "] App encerrado ou fora da rede — removendo camera");
+				stopSessionPipeline(s);
 			}
 		}
 
