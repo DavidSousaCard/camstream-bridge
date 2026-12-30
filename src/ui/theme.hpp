@@ -1,6 +1,8 @@
 /* CamStream Bridge — paleta visual oficial e icones dinamicos de bandeja. */
 #pragma once
 
+#include "app-icon-data.hpp"
+
 #include <QColor>
 #include <QIcon>
 #include <QPainter>
@@ -9,7 +11,7 @@
 
 namespace bridge::ui {
 
-inline constexpr const char *kAppVersion = "0.5.2";
+inline constexpr const char *kAppVersion = "1.0.0";
 
 namespace color {
 inline constexpr const char *kBgMain = "#14101D";
@@ -31,31 +33,41 @@ enum class TrayIndicator {
 	Red,   // sem sinal / alerta
 };
 
+inline QPixmap makeBaseAppPixmap(int size = 64)
+{
+	QPixmap base;
+	if (base.loadFromData(kAppIconPng,
+			      static_cast<unsigned int>(kAppIconPngSize),
+			      "PNG")) {
+		return base.scaled(size, size, Qt::KeepAspectRatio,
+				   Qt::SmoothTransformation);
+	}
+	QPixmap fallback(size, size);
+	fallback.fill(Qt::transparent);
+	QPainter p(&fallback);
+	p.setRenderHint(QPainter::Antialiasing, true);
+	p.setPen(QPen(QColor(color::kBorder), 3));
+	p.setBrush(QColor(color::kBgCard));
+	p.drawRoundedRect(4, 4, size - 8, size - 8, 12, 12);
+	return fallback;
+}
+
+inline QIcon makeWindowIcon()
+{
+	QIcon ic;
+	ic.addPixmap(makeBaseAppPixmap(32));
+	ic.addPixmap(makeBaseAppPixmap(64));
+	ic.addPixmap(makeBaseAppPixmap(128));
+	return ic;
+}
+
 inline QIcon makeAppIcon(TrayIndicator indicator = TrayIndicator::Amber)
 {
-	QPixmap pm(64, 64);
-	pm.fill(Qt::transparent);
+	QPixmap pm = makeBaseAppPixmap(64);
 	QPainter p(&pm);
 	p.setRenderHint(QPainter::Antialiasing, true);
 
-	// Fundo arredondado escuro com borda roxa da paleta oficial
-	p.setPen(QPen(QColor(color::kBorder), 3));
-	p.setBrush(QColor(color::kBgCard));
-	p.drawRoundedRect(4, 4, 56, 56, 14, 14);
-
-	// Simbolo minimalista de camera / lente em laranja
-	p.setPen(Qt::NoPen);
-	p.setBrush(QColor(color::kAccent));
-	p.drawRoundedRect(14, 21, 28, 22, 5, 5);
-	QPolygon lens;
-	lens << QPoint(42, 27) << QPoint(51, 21) << QPoint(51, 43) << QPoint(42, 37);
-	p.drawPolygon(lens);
-
-	// Circulo interno escuro da lente
-	p.setBrush(QColor(color::kBgMain));
-	p.drawEllipse(QPointF(28.0, 32.0), 5.5, 5.5);
-
-	// Ponto de estado no canto inferior direito
+	// Ponto de estado no canto inferior direito do icone oficial na bandeja
 	QColor dotColor("#8E96A4");
 	switch (indicator) {
 	case TrayIndicator::Green:
@@ -71,9 +83,9 @@ inline QIcon makeAppIcon(TrayIndicator indicator = TrayIndicator::Amber)
 		dotColor = QColor("#8E96A4");
 		break;
 	}
-	p.setPen(QPen(QColor(color::kBgMain), 2.5));
+	p.setPen(QPen(QColor(color::kBgMain), 3.0));
 	p.setBrush(dotColor);
-	p.drawEllipse(QPointF(50.0, 50.0), 9.0, 9.0);
+	p.drawEllipse(QPointF(51.0, 51.0), 10.0, 10.0);
 
 	return QIcon(pm);
 }

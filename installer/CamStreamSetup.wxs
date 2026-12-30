@@ -23,6 +23,10 @@
     <MajorUpgrade DowngradeErrorMessage="Uma versao mais recente do [ProductName] ja esta instalada." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
 
+    <!-- Icone oficial do CamStream Bridge (Painel de Controle + Menu Iniciar) -->
+    <Icon Id="CamStreamBridge.ico" SourceFile="..\assets\camstream-bridge.ico" />
+    <Property Id="ARPPRODUCTICON" Value="CamStreamBridge.ico" />
+
     <!-- Propriedades das duas checkboxes reais da tela de selecao (marcadas por padrao) -->
     <Property Id="INSTALL_LINK" Value="1" />
     <Property Id="INSTALL_BRIDGE" Value="1" />
@@ -83,7 +87,8 @@
                   Name="CamStream Bridge"
                   Description="Cliente NDI para o CamStream Pro"
                   Target="[BRIDGEFOLDER]camstream-bridge.exe"
-                  WorkingDirectory="BRIDGEFOLDER" />
+                  WorkingDirectory="BRIDGEFOLDER"
+                  Icon="CamStreamBridge.ico" />
         <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
         <RegistryValue Root="HKCU"
                        Key="Software\DuoMidia\CamStream"

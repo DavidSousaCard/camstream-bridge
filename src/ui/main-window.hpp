@@ -79,6 +79,7 @@ private:
 	QTabWidget *tabs_ = nullptr;
 
 	// Aba Cameras
+	QWidget *ndiMissingBanner_ = nullptr;
 	QWidget *emptyStateCard_ = nullptr;
 	QVBoxLayout *cardsLayout_ = nullptr;
 	std::vector<CameraCard *> cameraCards_;

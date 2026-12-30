@@ -29,8 +29,8 @@ MainWindow::MainWindow(BridgeEngine &engine,
 {
 	setWindowTitle("CamStream Bridge");
 	setMinimumSize(720, 520);
-	resize(840, 600);
-	setWindowIcon(makeAppIcon(TrayIndicator::Amber));
+	resize(860, 620);
+	setWindowIcon(makeWindowIcon());
 
 	auto *central = new QWidget(this);
 	auto *root = new QVBoxLayout(central);
@@ -104,8 +104,13 @@ void MainWindow::buildHeader(QVBoxLayout *root)
 	auto *header = new QFrame(this);
 	header->setObjectName("HeaderBar");
 	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(18, 14, 18, 14);
+	hl->setContentsMargins(18, 12, 18, 12);
 	hl->setSpacing(12);
+
+	auto *lblBrandIcon = new QLabel(header);
+	lblBrandIcon->setPixmap(makeBaseAppPixmap(36));
+	lblBrandIcon->setFixedSize(36, 36);
+	hl->addWidget(lblBrandIcon);
 
 	auto *brandCol = new QVBoxLayout();
 	brandCol->setSpacing(2);
@@ -140,36 +145,96 @@ QWidget *MainWindow::buildCamerasTab()
 	outer->setContentsMargins(0, 12, 0, 0);
 	outer->setSpacing(12);
 
-	// Estado vazio: 3 passos curtos + botao "Ver guia"
+	// Banner de erro: exibido apenas se o NDI Runtime nao estiver instalado no PC
+	auto *ndiErr = new QFrame(page);
+	ndiErr->setStyleSheet(
+		"QFrame { background-color: #2E131D; border: 1px solid #C81E2B; "
+		"border-radius: 10px; }");
+	auto *nel = new QHBoxLayout(ndiErr);
+	nel->setContentsMargins(16, 12, 16, 12);
+	nel->setSpacing(12);
+
+	auto *lblNdiErrText = new QLabel(
+		"<b>NDI Runtime não encontrado neste computador.</b><br/>"
+		"<span style='color:#E5C9D0;'>Instale o <b>NDI Tools</b> gratuito (oficial da Vizrt) e reabra o CamStream Bridge "
+		"para publicar suas câmeras no Corte, vMix, SMIX ou OBS.</span>",
+		ndiErr);
+	lblNdiErrText->setWordWrap(true);
+	lblNdiErrText->setStyleSheet("background: transparent; color: #FFFFFF; font-size: 13px;");
+	nel->addWidget(lblNdiErrText, 1);
+
+	auto *btnDownloadNdi = new QPushButton("Baixar NDI Tools", ndiErr);
+	btnDownloadNdi->setObjectName("AccentButton");
+	btnDownloadNdi->setCursor(Qt::PointingHandCursor);
+	connect(btnDownloadNdi, &QPushButton::clicked, this, [] {
+		QDesktopServices::openUrl(QUrl("https://ndi.video/tools/"));
+	});
+	nel->addWidget(btnDownloadNdi);
+
+	ndiMissingBanner_ = ndiErr;
+	ndiMissingBanner_->setVisible(false);
+	outer->addWidget(ndiMissingBanner_);
+
+	// Estado vazio desenhado: fluxo visual + 3 passos curtos + botao "Ver guia"
 	auto *empty = new QFrame(page);
 	empty->setObjectName("EmptyStateCard");
 	auto *el = new QVBoxLayout(empty);
-	el->setContentsMargins(24, 24, 24, 24);
-	el->setSpacing(12);
+	el->setContentsMargins(24, 22, 24, 22);
+	el->setSpacing(14);
 
+	auto *heroRow = new QHBoxLayout();
+	heroRow->setSpacing(16);
+
+	auto *lblHeroIcon = new QLabel(empty);
+	lblHeroIcon->setPixmap(makeBaseAppPixmap(56));
+	lblHeroIcon->setFixedSize(56, 56);
+	heroRow->addWidget(lblHeroIcon, 0, Qt::AlignTop);
+
+	auto *heroCol = new QVBoxLayout();
+	heroCol->setSpacing(6);
 	auto *lblEmptyTitle =
-		new QLabel("Nenhum celular conectado ainda", empty);
+		new QLabel("Pronto para receber suas câmeras", empty);
 	lblEmptyTitle->setStyleSheet(
-		"font-size: 16px; font-weight: 800; color: #F2EEF8;");
-	el->addWidget(lblEmptyTitle);
+		"font-size: 17px; font-weight: 800; color: #F2EEF8;");
+	heroCol->addWidget(lblEmptyTitle);
+
+	auto *lblFlow = new QLabel(
+		"<span style='background:#14101D; border:1px solid #372A52; padding:2px 8px; color:#F2EEF8;'>Celular (CamStream Pro)</span>"
+		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
+		"<span style='background:#14101D; border:1px solid #F5A623; padding:2px 8px; color:#F5A623; font-weight:700;'>CamStream Bridge</span>"
+		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
+		"<span style='background:#14101D; border:1px solid #372A52; padding:2px 8px; color:#5EE07D;'>Corte / vMix / SMIX / OBS (NDI)</span>",
+		empty);
+	lblFlow->setWordWrap(true);
+	lblFlow->setStyleSheet("font-size: 12px;");
+	heroCol->addWidget(lblFlow);
+	heroRow->addLayout(heroCol, 1);
+	el->addLayout(heroRow);
 
 	auto *lblSteps = new QLabel(
-		"1. Abra o <b>CamStream Pro</b> no celular, na mesma rede Wi-Fi (ou cabo USB) do PC.<br/>"
-		"2. Selecione o protocolo <b>Link</b> e toque em <b>Transmitir</b>.<br/>"
-		"3. No Corte, vMix, SMIX ou OBS, adicione a fonte NDI <b>CamStream Bridge</b>.",
+		"<b>1.</b> Abra o <b>CamStream Pro</b> no(s) celular(es), na mesma rede Wi-Fi (ou cabo USB) deste PC.<br/>"
+		"<b>2.</b> Selecione o protocolo <b>Link</b> e toque em <b>Transmitir</b> — cada aparelho aparece automaticamente como um cartão aqui.<br/>"
+		"<b>3.</b> No Corte, vMix, SMIX ou OBS, adicione a fonte NDI <b>CamStream Bridge</b> (e <b>CamStream - Nome</b> para câmeras adicionais).",
 		empty);
 	lblSteps->setWordWrap(true);
 	lblSteps->setStyleSheet(
-		"color: #B8AEC9; font-size: 13px; line-height: 1.5;");
+		"color: #B8AEC9; font-size: 13px; line-height: 1.55;");
 	el->addWidget(lblSteps);
 
 	auto *btnRow = new QHBoxLayout();
-	auto *btnVerGuia = new QPushButton("Ver guia", empty);
+	btnRow->setSpacing(10);
+	auto *btnVerGuia = new QPushButton("Abrir guia completo", empty);
 	btnVerGuia->setObjectName("AccentButton");
 	btnVerGuia->setCursor(Qt::PointingHandCursor);
 	connect(btnVerGuia, &QPushButton::clicked, this,
 		[this] { tabs_->setCurrentIndex(2); });
 	btnRow->addWidget(btnVerGuia);
+
+	auto *lblHintWait = new QLabel(
+		"Escutando descoberta automática na rede local (UDP 47810)...",
+		empty);
+	lblHintWait->setStyleSheet("color: #8E84A3; font-size: 12px;");
+	btnRow->addWidget(lblHintWait);
 	btnRow->addStretch(1);
 	el->addLayout(btnRow);
 
@@ -406,52 +471,106 @@ QWidget *MainWindow::buildGuideTab()
 	scroll->setWidgetResizable(true);
 	auto *page = new QWidget(scroll);
 	auto *layout = new QVBoxLayout(page);
-	layout->setContentsMargins(0, 12, 6, 0);
+	layout->setContentsMargins(0, 12, 6, 12);
 	layout->setSpacing(12);
 
+	// Card 1: Passo a passo (1 ou mais cameras)
 	auto *stepsCard = new QFrame(page);
 	stepsCard->setObjectName("SectionCard");
 	auto *sl = new QVBoxLayout(stepsCard);
 	sl->setContentsMargins(18, 16, 18, 16);
 	sl->setSpacing(8);
 
-	auto *lblT1 = new QLabel("Como conectar em 3 passos", stepsCard);
+	auto *lblT1 = new QLabel("1. Como conectar em 3 passos (1 ou mais câmeras)",
+				 stepsCard);
 	lblT1->setStyleSheet("font-size: 15px; font-weight: 800; color: #F5A623;");
 	sl->addWidget(lblT1);
 
 	auto *lblBody1 = new QLabel(
-		"<b>1.</b> Abra o <b>CamStream Pro</b> no celular, na mesma rede Wi-Fi do PC.<br/>"
-		"<b>2.</b> Toque em <b>Transmitir</b> (modo <b>Link</b>).<br/>"
-		"<b>3.</b> No Corte, vMix, SMIX ou OBS, adicione a fonte NDI <b>CamStream Bridge</b>.",
+		"<b>Passo 1:</b> Conecte o(s) celular(es) na <b>mesma rede Wi-Fi</b> do PC (preferencialmente 5 GHz) ou via cabo USB.<br/>"
+		"<b>Passo 2:</b> Abra o <b>CamStream Pro</b> no celular, escolha o protocolo <b>Link</b> e toque em <b>Transmitir</b>.<br/>"
+		"<b>Passo 3:</b> No <b>Corte, vMix, SMIX ou OBS</b>, adicione uma entrada <b>NDI</b>:<br/>"
+		"&nbsp;&nbsp;• <b>1ª câmera:</b> aparece como <b>SEU-PC (CamStream Bridge)</b>.<br/>"
+		"&nbsp;&nbsp;• <b>2ª câmera em diante:</b> aparece como <b>SEU-PC (CamStream - Nome do Celular)</b>.<br/>"
+		"&nbsp;&nbsp;• Use o botão <b>Renomear</b> em cada cartão para dar nomes fixos (ex.: <i>Cam 1 - Altar</i>, <i>Cam 2 - Púlpito</i>) — ficam salvos para os próximos cultos/eventos.",
 		stepsCard);
 	lblBody1->setWordWrap(true);
-	lblBody1->setStyleSheet("color: #F2EEF8; font-size: 13px;");
+	lblBody1->setStyleSheet("color: #F2EEF8; font-size: 13px; line-height: 1.5;");
 	sl->addWidget(lblBody1);
 	layout->addWidget(stepsCard);
 
+	// Card 2: Legenda de cores (leitura rapida a 2 metros)
+	auto *legendCard = new QFrame(page);
+	legendCard->setObjectName("SectionCard");
+	auto *ll = new QVBoxLayout(legendCard);
+	ll->setContentsMargins(18, 16, 18, 16);
+	ll->setSpacing(8);
+
+	auto *lblT2 = new QLabel("2. Entendendo cores, Tally e alertas", legendCard);
+	lblT2->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
+	ll->addWidget(lblT2);
+
+	auto *lblBody2 = new QLabel(
+		"• <b style='color:#5EE07D;'>● NO AR (verde):</b> pelo menos uma câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
+		"• <b style='color:#5EE07D;'>● VÍDEO PRONTO:</b> celular enviando vídeo ao Bridge, aguardando o switcher abrir/selecionar a fonte NDI.<br/>"
+		"• <b style='color:#F5A623;'>● AGUARDANDO (âmbar):</b> Bridge pronto, esperando a transmissão do celular.<br/>"
+		"• <b style='color:#FF6B77;'>● SEM SINAL (vermelho):</b> transmissão caiu — o <b>placeholder animado</b> entrou no ar automaticamente.<br/><br/>"
+		"• <b>Tally nos cartões e no celular:</b> <b style='color:#FF6B77;'>PROGRAM</b> = no ar (borda vermelha) · "
+		"<b style='color:#5EE07D;'>PREVIEW</b> = próxima câmera (borda verde) · <b>STANDBY</b> = em espera.<br/>"
+		"• <b>Alertas de saúde do celular:</b> <b style='color:#F5A623;'>Âmbar</b> abaixo de 25% de bateria ou ≥ 42 °C · "
+		"<b style='color:#FF6B77;'>Vermelho + notificação</b> abaixo de 12% ou ≥ 45 °C.",
+		legendCard);
+	lblBody2->setWordWrap(true);
+	lblBody2->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
+	ll->addWidget(lblBody2);
+	layout->addWidget(legendCard);
+
+	// Card 3: Compatibilidade (Switchers + Videochamada)
+	auto *compatCard = new QFrame(page);
+	compatCard->setObjectName("SectionCard");
+	auto *cl = new QVBoxLayout(compatCard);
+	cl->setContentsMargins(18, 16, 18, 16);
+	cl->setSpacing(8);
+
+	auto *lblT3 = new QLabel("3. Switchers, OBS e Videochamadas (Zoom / Teams / Meet)",
+				 compatCard);
+	lblT3->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
+	cl->addWidget(lblT3);
+
+	auto *lblBody3 = new QLabel(
+		"• <b>Corte / vMix / SMIX:</b> recebem vídeo e áudio direto via NDI, com <b>Tally automático por câmera</b> "
+		"(API HTTP porta 8088, e Tally nativo via NDI no vMix).<br/>"
+		"• <b>OBS Studio:</b> para usar <b>somente o OBS</b>, prefira o plugin nativo <b>CamStream Link</b> (menor latência, ~150 ms) e desligue a câmera no Bridge. "
+		"Para mandar a mesma câmera para OBS e Corte ao mesmo tempo, conecte pelo Bridge e adicione a fonte NDI nos dois.<br/>"
+		"• <b>Zoom, Microsoft Teams, Google Meet e Discord:</b> abra a ferramenta gratuita <b>NDI Webcam</b> (incluída no pacote NDI Tools) e escolha a fonte do CamStream Bridge — ela aparece imediatamente como webcam profissional nesses programas.",
+		compatCard);
+	lblBody3->setWordWrap(true);
+	lblBody3->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
+	cl->addWidget(lblBody3);
+	layout->addWidget(compatCard);
+
+	// Card 4: Problemas comuns
 	auto *faqCard = new QFrame(page);
 	faqCard->setObjectName("SectionCard");
 	auto *fl = new QVBoxLayout(faqCard);
 	fl->setContentsMargins(18, 16, 18, 16);
 	fl->setSpacing(8);
 
-	auto *lblT2 = new QLabel("Problemas comuns", faqCard);
-	lblT2->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
-	fl->addWidget(lblT2);
+	auto *lblT4 = new QLabel("4. Solução rápida de problemas comuns", faqCard);
+	lblT4->setStyleSheet("font-size: 15px; font-weight: 800; color: #F2EEF8;");
+	fl->addWidget(lblT4);
 
-	auto *lblBody2 = new QLabel(
-		"• <b>Fonte não aparece:</b> verifique se celular e PC estão na mesma rede, "
-		"se o Firewall do Windows liberou na primeira execução e se o OBS não está "
-		"com uma fonte CamStream Link aberta para o mesmo celular (o servidor do celular aceita 1 cliente por vez).<br/><br/>"
-		"• <b>Aviso \"NDI Runtime not installed\" no Corte:</b> pode ser falso positivo "
-		"se o NDI Tools já estiver instalado — fechar e reabrir o Corte costuma resolver.<br/><br/>"
-		"• <b>Áudio baixo:</b> ajuste o controle de ganho na aba <b>Configurações</b>.<br/><br/>"
-		"• <b>Imagem congelada / Placeholder:</b> o placeholder animado indica queda ou standby; "
-		"o vídeo volta sozinho assim que o celular reconectar.",
+	auto *lblBody4 = new QLabel(
+		"• <b>Celular não conecta / disputa com o OBS:</b> o servidor Link do celular aceita <b>1 cliente por vez</b> (porta 47812). "
+		"Se o OBS estiver com uma fonte CamStream Link aberta para o mesmo celular, feche-a (ou clique em <b>Desligar</b> no cartão do Bridge para liberar o celular para o OBS).<br/><br/>"
+		"• <b>Fonte NDI não aparece no switcher:</b> confirme que celular e PC estão na mesma rede, que o Firewall do Windows foi liberado na primeira execução e que o <b>NDI Tools</b> está instalado.<br/><br/>"
+		"• <b>Aviso \"NDI Runtime not installed\" no Corte:</b> pode ser falso aviso se o NDI Tools já está instalado — fechar e reabrir o Corte resolve.<br/><br/>"
+		"• <b>Áudio baixo ou estourando:</b> ajuste o controle de <b>Ganho</b> (-12 a +30 dB) na aba <b>Configurações</b> ou use o botão <b>Mudo</b> individual no cartão da câmera.<br/><br/>"
+		"• <b>Precisa de suporte técnico?</b> Clique em <b>Exportar diagnóstico</b> no rodapé para gerar um arquivo <b>.zip</b> pronto com os logs recentes.",
 		faqCard);
-	lblBody2->setWordWrap(true);
-	lblBody2->setStyleSheet("color: #B8AEC9; font-size: 13px;");
-	fl->addWidget(lblBody2);
+	lblBody4->setWordWrap(true);
+	lblBody4->setStyleSheet("color: #B8AEC9; font-size: 13px; line-height: 1.5;");
+	fl->addWidget(lblBody4);
 	layout->addWidget(faqCard);
 	layout->addStretch(1);
 
@@ -628,6 +747,8 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 
 void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 {
+	if (ndiMissingBanner_)
+		ndiMissingBanner_->setVisible(!snap.ndiAvailable);
 	const bool empty = snap.cameras.empty();
 	emptyStateCard_->setVisible(empty);
 
@@ -708,9 +829,7 @@ void MainWindow::updateTrayState(const EngineSnapshot &snap)
 
 	if (ind != lastTrayIndicator_) {
 		lastTrayIndicator_ = ind;
-		const QIcon ic = makeAppIcon(ind);
-		trayIcon_->setIcon(ic);
-		setWindowIcon(ic);
+		trayIcon_->setIcon(makeAppIcon(ind));
 	}
 	trayIcon_->setToolTip(tip);
 }
