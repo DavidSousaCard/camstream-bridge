@@ -242,11 +242,11 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 
 	// Logo + nome
 	auto *brandRow = new QHBoxLayout();
-	brandRow->setSpacing(11);
+	brandRow->setSpacing(12);
 	auto *lblIcon = new QLabel(sidebar);
-	lblIcon->setPixmap(makeBaseAppPixmap(42));
-	lblIcon->setFixedSize(42, 42);
-	brandRow->addWidget(lblIcon);
+	lblIcon->setPixmap(makeBaseAppPixmap(54));
+	lblIcon->setFixedSize(54, 54);
+	brandRow->addWidget(lblIcon, 0, Qt::AlignVCenter);
 
 	auto *brandText = new QVBoxLayout();
 	brandText->setSpacing(0);
