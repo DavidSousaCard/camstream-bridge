@@ -135,7 +135,8 @@ bool AppSettingsStore::setStartWithSystemEnabled(bool enabled)
 	   << "Exec=\"" << QCoreApplication::applicationFilePath()
 	   << "\" --minimized\n"
 	   << "X-GNOME-Autostart-enabled=true\n";
-	return f.good();
+	ts.flush();
+	return ts.status() == QTextStream::Ok && f.error() == QFileDevice::NoError;
 #endif
 }
 

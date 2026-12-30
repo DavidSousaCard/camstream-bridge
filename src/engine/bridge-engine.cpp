@@ -61,7 +61,7 @@ std::string dateStamp()
 #else
 	localtime_r(&tt, &tmBuf);
 #endif
-	char buf[16];
+	char buf[32];
 	std::snprintf(buf, sizeof(buf), "%04d%02d%02d", tmBuf.tm_year + 1900,
 		      tmBuf.tm_mon + 1, tmBuf.tm_mday);
 	return buf;
