@@ -1368,7 +1368,13 @@ EngineSnapshot BridgeEngine::snapshot() const
 				anyActiveVideo = true;
 			if (activeVideoNow && c.ndiConnections > 0)
 				anyActiveVideoAndConsumed = true;
-			if (s->hadVideoInSession.load() && phOnAir)
+			// SEM SINAL (vermelho) SOMENTE em queda durante transmissao ativa:
+			// se o usuario parou intencionalmente no app (st.hasStatus && !st.streaming && c.connected),
+			// trata como AGUARDANDO (ambar), nunca como erro.
+			const bool intentionalStop =
+				c.connected && st.hasStatus && !st.streaming;
+			if (s->hadVideoInSession.load() && phOnAir &&
+			    !intentionalStop)
 				anyDroppedPlaceholder = true;
 		} else {
 			c.cameraMuted = s->audioMuted.load();

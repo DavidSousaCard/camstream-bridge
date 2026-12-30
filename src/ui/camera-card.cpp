@@ -438,37 +438,52 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	// Indicador de placeholder animado no ar
 	lblPlaceholderBadge_->setVisible(cam.enabled && cam.placeholderOnAir);
 
-	// Linha tecnica: IP, resolucao/fps, latencia estimada, receptores NDI
+	// Linha tecnica: linguagem simples para leigos (esconde latencia quando sem video)
 	const QString resStr =
 		(cam.width > 0 && cam.height > 0)
 			? QString("%1×%2").arg(cam.width).arg(cam.height)
 			: QString("1920×1080");
-	const QString fpsStr = !cam.enabled   ? QString("desligada")
-			       : cam.streaming ? QString("%1 fps").arg(cam.fps)
-					       : QString("sem vídeo");
-	const QString latStr =
-		cam.estimatedLatencyMs > 0
-			? QString("~%1 ms").arg(cam.estimatedLatencyMs)
-			: QString("—");
-	QString tech = QString("IP %1  •  %2  •  %3  •  latência %4")
-			       .arg(QString::fromStdString(cam.ip), resStr,
-				    fpsStr, latStr);
-	if (!cam.lens.empty())
-		tech += QString("  •  lente %1")
-				.arg(QString::fromStdString(cam.lens));
-	if (cam.enabled && cam.ndiConnections > 0)
-		tech += QString("  •  NDI: %1").arg(cam.ndiConnections);
+	QString tech;
+	if (!cam.enabled) {
+		tech = QString("IP %1  •  desligada")
+			       .arg(QString::fromStdString(cam.ip));
+	} else if (cam.streaming) {
+		tech = QString("IP %1  •  %2  •  %3 fps  •  latência ~%4 ms")
+			       .arg(QString::fromStdString(cam.ip), resStr)
+			       .arg(cam.fps)
+			       .arg(cam.estimatedLatencyMs > 0
+					    ? cam.estimatedLatencyMs
+					    : 225);
+		if (!cam.lens.empty())
+			tech += QString("  •  lente %1")
+					.arg(QString::fromStdString(cam.lens));
+	} else {
+		tech = QString("IP %1  •  sem vídeo")
+			       .arg(QString::fromStdString(cam.ip));
+	}
+	if (cam.enabled) {
+		if (cam.ndiConnections == 1)
+			tech += "  •  1 programa recebendo";
+		else if (cam.ndiConnections > 1)
+			tech += QString("  •  %1 programas recebendo")
+					.arg(cam.ndiConnections);
+		else
+			tech += "  •  nenhum programa recebendo ainda";
+	}
 	lblTechLine_->setText(tech);
 
-	// Audio dB + mini-medidor + botao Mute individual
+	// Audio dB + mini-medidor + botao Mute individual (ocultos quando sem video)
+	const bool showAudio = cam.enabled && cam.streaming;
+	lblAudioDb_->setVisible(showAudio);
+	audioMeter_->setVisible(showAudio);
+	btnMuteCam_->setVisible(cam.enabled);
 	btnMuteCam_->setEnabled(cam.enabled);
 	btnMuteCam_->setText(cam.cameraMuted ? "Mutado" : "Mudo");
 	btnMuteCam_->setStyleSheet(
 		cam.cameraMuted
 			? "background-color: #C81E2B; color: #FFFFFF; padding: 4px 10px;"
 			: "padding: 4px 10px;");
-	if (!cam.enabled) {
-		lblAudioDb_->setText("Áudio: desligado");
+	if (!showAudio) {
 		audioMeter_->setLevelDb(-60.0f, true);
 	} else if (cam.audioMuted) {
 		lblAudioDb_->setText("Áudio: MUDO");

@@ -17,6 +17,7 @@ int main(int argc, char **argv)
 	app.setOrganizationName("DuoMidia");
 	app.setApplicationVersion(bridge::ui::kAppVersion);
 	app.setQuitOnLastWindowClosed(false);
+	app.setStyle(new bridge::ui::BridgeStyle(app.style()));
 	app.setStyleSheet(bridge::ui::buildAppStylesheet());
 
 	QCommandLineParser parser;

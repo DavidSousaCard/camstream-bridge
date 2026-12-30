@@ -7,11 +7,13 @@
 #include <QIcon>
 #include <QPainter>
 #include <QPixmap>
+#include <QProxyStyle>
 #include <QString>
+#include <QStyleOption>
 
 namespace bridge::ui {
 
-inline constexpr const char *kAppVersion = "1.1.0";
+inline constexpr const char *kAppVersion = "1.2.0";
 
 namespace color {
 inline constexpr const char *kBgMain = "#14101D";
@@ -60,6 +62,55 @@ inline QIcon makeWindowIcon()
 	ic.addPixmap(makeBaseAppPixmap(128));
 	return ic;
 }
+
+// Desenha marca de selecao (checkmark) nitida dentro dos QCheckBox marcados.
+class BridgeStyle : public QProxyStyle {
+public:
+	using QProxyStyle::QProxyStyle;
+
+	void drawPrimitive(PrimitiveElement element,
+			   const QStyleOption *option, QPainter *painter,
+			   const QWidget *widget = nullptr) const override
+	{
+		if (element == PE_IndicatorCheckBox && option) {
+			painter->save();
+			painter->setRenderHint(QPainter::Antialiasing, true);
+			const QRect r = option->rect.adjusted(1, 1, -1, -1);
+			const bool checked =
+				(option->state & QStyle::State_On) != 0;
+			const bool enabled =
+				(option->state & QStyle::State_Enabled) != 0;
+			if (checked) {
+				painter->setPen(QPen(QColor(color::kAccent), 1.5));
+				painter->setBrush(QColor(
+					enabled ? color::kAccent : "#7A5920"));
+				painter->drawRoundedRect(r, 4, 4);
+				// Checkmark escuro de alto contraste
+				QPen checkPen(QColor(color::kBgMain), 2.2,
+					      Qt::SolidLine, Qt::RoundCap,
+					      Qt::RoundJoin);
+				painter->setPen(checkPen);
+				const qreal x = r.x();
+				const qreal y = r.y();
+				const qreal w = r.width();
+				const qreal h = r.height();
+				painter->drawLine(
+					QPointF(x + w * 0.22, y + h * 0.52),
+					QPointF(x + w * 0.43, y + h * 0.74));
+				painter->drawLine(
+					QPointF(x + w * 0.43, y + h * 0.74),
+					QPointF(x + w * 0.78, y + h * 0.28));
+			} else {
+				painter->setPen(QPen(QColor("#54417D"), 1.5));
+				painter->setBrush(QColor(color::kBgMain));
+				painter->drawRoundedRect(r, 4, 4);
+			}
+			painter->restore();
+			return;
+		}
+		QProxyStyle::drawPrimitive(element, option, painter, widget);
+	}
+};
 
 inline QIcon makeAppIcon(TrayIndicator indicator = TrayIndicator::Amber)
 {
@@ -214,17 +265,6 @@ QCheckBox {
     background: transparent;
     spacing: 8px;
     font-size: 13px;
-}
-QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1px solid #54417D;
-    background-color: #14101D;
-}
-QCheckBox::indicator:checked {
-    background-color: #F5A623;
-    border-color: #F5A623;
 }
 QSlider::groove:horizontal {
     height: 6px;

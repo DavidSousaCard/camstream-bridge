@@ -284,6 +284,8 @@ QWidget *MainWindow::buildSettingsTab()
 	lblGainValue_->setFixedWidth(108);
 	gainRow->addWidget(lblGainValue_);
 
+	auto *sliderCol = new QVBoxLayout();
+	sliderCol->setSpacing(2);
 	sliderGain_ = new QSlider(Qt::Horizontal, audioCard);
 	sliderGain_->setRange(-12, 30);
 	sliderGain_->setValue(initGain);
@@ -294,7 +296,22 @@ QWidget *MainWindow::buildSettingsTab()
 		engine_.setAudioGainDb(settings_.audioGainDb);
 		persistSettings();
 	});
-	gainRow->addWidget(sliderGain_, 1);
+	sliderCol->addWidget(sliderGain_);
+
+	auto *scaleRow = new QHBoxLayout();
+	scaleRow->setContentsMargins(0, 0, 0, 0);
+	auto *lblMin = new QLabel("-12 dB", audioCard);
+	auto *lblMid = new QLabel("0 dB", audioCard);
+	auto *lblMax = new QLabel("+30 dB", audioCard);
+	for (auto *l : {lblMin, lblMid, lblMax})
+		l->setStyleSheet("color: #8E84A3; font-size: 11px;");
+	scaleRow->addWidget(lblMin);
+	scaleRow->addStretch(1);
+	scaleRow->addWidget(lblMid);
+	scaleRow->addStretch(2);
+	scaleRow->addWidget(lblMax);
+	sliderCol->addLayout(scaleRow);
+	gainRow->addLayout(sliderCol, 1);
 
 	settingsAudioMeter_ = new MiniAudioMeter(audioCard);
 	gainRow->addWidget(settingsAudioMeter_);
@@ -441,25 +458,40 @@ QWidget *MainWindow::buildSettingsTab()
 	nl->addLayout(logsRow);
 	layout->addWidget(ndiCard);
 
-	// Cartao Log ao vivo
+	// Cartao Log ao vivo (recolhido por padrao para nao assustar leigos)
 	auto *logCard = new QFrame(page);
 	logCard->setObjectName("SectionCard");
 	auto *ll = new QVBoxLayout(logCard);
-	ll->setContentsMargins(16, 14, 16, 14);
+	ll->setContentsMargins(16, 12, 16, 12);
 	ll->setSpacing(8);
 
-	auto *lblLogHeader = new QLabel("Log em tempo real", logCard);
-	lblLogHeader->setStyleSheet("font-size: 14px; font-weight: 800;");
-	ll->addWidget(lblLogHeader);
+	auto *logHeaderRow = new QHBoxLayout();
+	auto *lblLogHeader = new QLabel("Detalhes técnicos (log)", logCard);
+	lblLogHeader->setStyleSheet("font-size: 14px; font-weight: 700;");
+	logHeaderRow->addWidget(lblLogHeader, 1);
+
+	auto *btnToggleLog = new QPushButton("Mostrar log ▾", logCard);
+	btnToggleLog->setCheckable(true);
+	btnToggleLog->setCursor(Qt::PointingHandCursor);
+	logHeaderRow->addWidget(btnToggleLog);
+	ll->addLayout(logHeaderRow);
 
 	logViewer_ = new QPlainTextEdit(logCard);
 	logViewer_->setReadOnly(true);
-	logViewer_->setMinimumHeight(130);
+	logViewer_->setMinimumHeight(150);
 	logViewer_->setStyleSheet(
 		"font-family: Consolas, monospace; font-size: 11.5px; "
 		"background-color: #14101D; color: #B8AEC9;");
+	logViewer_->setVisible(false);
+	connect(btnToggleLog, &QPushButton::toggled, this,
+		[this, btnToggleLog](bool open) {
+			logViewer_->setVisible(open);
+			btnToggleLog->setText(open ? "Ocultar log ▴"
+						   : "Mostrar log ▾");
+		});
 	ll->addWidget(logViewer_);
-	layout->addWidget(logCard, 1);
+	layout->addWidget(logCard);
+	layout->addStretch(1);
 
 	scroll->setWidget(page);
 	return scroll;
@@ -593,6 +625,7 @@ void MainWindow::buildFooter(QVBoxLayout *root)
 	fl->addStretch(1);
 
 	auto *btnDiag = new QPushButton("Exportar diagnóstico", footer);
+	btnDiag->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 	btnDiag->setCursor(Qt::PointingHandCursor);
 	connect(btnDiag, &QPushButton::clicked, this,
 		&MainWindow::exportDiagnostics);
@@ -600,6 +633,7 @@ void MainWindow::buildFooter(QVBoxLayout *root)
 
 	auto *btnAbout = new QPushButton("Sobre / licenças", footer);
 	btnAbout->setObjectName("LinkButton");
+	btnAbout->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 	btnAbout->setCursor(Qt::PointingHandCursor);
 	connect(btnAbout, &QPushButton::clicked, this,
 		&MainWindow::showAboutDialog);
