@@ -121,12 +121,33 @@ inline void blitNv12Scaled(const std::uint8_t *srcY, int srcStrideY,
 	}
 }
 
-// Placeholder local (preto BT.709 limited) sem depender do celular.
+// Placeholder visivel: barras de cor (sinal de "sem camera",
+// inconfundivel com tela preta/freeze).
 inline Nv12Frame makePlaceholder()
 {
 	Nv12Frame f;
 	f.allocate();
-	f.fillBlack();
+	// Barras BT.709 limited aproximadas (Y,U,V):
+	static constexpr std::uint8_t bars[7][3] = {
+		{180, 128, 128}, {162, 44, 142}, {131, 156, 44},
+		{112, 72, 58},	 {84, 184, 198}, {65, 100, 212},
+		{35, 212, 114},
+	};
+	for (int y = 0; y < f.height; y++) {
+		std::uint8_t *row = f.yPlane() +
+				    static_cast<std::size_t>(y) * f.width;
+		for (int x = 0; x < f.width; x++)
+			row[x] = bars[x * 7 / f.width][0];
+	}
+	for (int y = 0; y < f.height / 2; y++) {
+		std::uint8_t *row = f.uvPlane() +
+				    static_cast<std::size_t>(y) * f.width;
+		for (int x = 0; x < f.width; x += 2) {
+			const auto &b = bars[x * 7 / f.width];
+			row[x] = b[1];
+			row[x + 1] = b[2];
+		}
+	}
 	return f;
 }
 
