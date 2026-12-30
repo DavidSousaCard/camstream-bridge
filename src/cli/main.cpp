@@ -17,6 +17,7 @@
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#include <conio.h>
 #include <windows.h>
 #endif
 
@@ -277,8 +278,27 @@ int main(int argc, char **argv)
 	// Loop de stats/soak: 1 linha/s, silencio PCM sem audio.
 	auto lastStats = std::chrono::steady_clock::now();
 	long lastDisplayed = 0;
+	logLine("tally manual: [p]rogram [v]preview [s]tandby");
 	while (gRunning) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+#ifdef _WIN32
+		if (_kbhit()) {
+			const int k = _getch();
+			if (k == 'p' || k == 'P') {
+				link.sendTally(camstream::protocol::
+						       TallyState::Program);
+				logLine("tally manual: program");
+			} else if (k == 'v' || k == 'V') {
+				link.sendTally(camstream::protocol::
+						       TallyState::Preview);
+				logLine("tally manual: preview");
+			} else if (k == 's' || k == 'S') {
+				link.sendTally(camstream::protocol::
+						       TallyState::Standby);
+				logLine("tally manual: standby");
+			}
+		}
+#endif
 #ifdef CAMSTREAM_ENABLE_NDI
 		if (ndi.running()) {
 			decodePaused = ndi.connections() == 0;

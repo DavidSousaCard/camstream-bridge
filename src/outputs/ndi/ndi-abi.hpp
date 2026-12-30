@@ -76,6 +76,7 @@ struct Tally {
 	bool on_program = false;
 	bool on_preview = false;
 };
+static_assert(sizeof(Tally) == 2, "Tally layout");
 
 // Tabela de funcoes resolvida em runtime (uma unica entrada
 // exportada devolve a struct completa nas versoes atuais; aqui
