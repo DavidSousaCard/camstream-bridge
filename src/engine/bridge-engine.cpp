@@ -361,6 +361,7 @@ BridgeEngine::ensureSessionForDevice(const camstream::Device &dev,
 
 			std::string basePrefix;
 			std::string customName;
+			bool baseAlreadyOwned = false;
 			bool savedMuted = false;
 			{
 				std::lock_guard<std::mutex> sl(stateMutex_);
@@ -370,17 +371,38 @@ BridgeEngine::ensureSessionForDevice(const camstream::Device &dev,
 				    !itName->second.empty()) {
 					customName = itName->second;
 				}
+				for (const auto &kv : customNdiNames_) {
+					if (kv.first != dev.id &&
+					    kv.second == basePrefix) {
+						baseAlreadyOwned = true;
+						break;
+					}
+				}
 				auto itMute = customMuted_.find(dev.id);
 				if (itMute != customMuted_.end())
 					savedMuted = itMute->second;
 			}
 
-			const std::string desired =
-				!customName.empty()
-					? customName
-					: buildDefaultCameraNdiName(basePrefix,
-								    dev.name);
 			const auto taken = collectTakenNdiNamesLocked(dev.id);
+			if (!baseAlreadyOwned) {
+				for (const auto &t : taken) {
+					if (t == basePrefix) {
+						baseAlreadyOwned = true;
+						break;
+					}
+				}
+			}
+
+			// 1a camera mantem o nome padrao ('CamStream Bridge') para
+			// compatibilidade imediata com projetos existentes no Corte/vMix;
+			// 2a+ camera ganha 'CamStream - <Nome>', e ambos ficam fixos por
+			// deviceId no config.ini para nunca trocarem de ordem ao reiniciar.
+			const std::string desired =
+				!customName.empty() ? customName
+				: !baseAlreadyOwned ? basePrefix
+						    : buildDefaultCameraNdiName(
+							      basePrefix,
+							      dev.name);
 #ifdef CAMSTREAM_ENABLE_NDI
 			const std::string uniqueNdi =
 				bridge::ndi::Output::disambiguate(desired,
@@ -388,6 +410,10 @@ BridgeEngine::ensureSessionForDevice(const camstream::Device &dev,
 #else
 			const std::string uniqueNdi = desired;
 #endif
+			{
+				std::lock_guard<std::mutex> sl(stateMutex_);
+				customNdiNames_[dev.id] = uniqueNdi;
+			}
 			{
 				std::lock_guard<std::mutex> ml(
 					session->metaMutex);
@@ -1210,6 +1236,7 @@ EngineSnapshot BridgeEngine::snapshot() const
 	}
 
 	const long long nowMs = nowSteadyMs();
+	bool anyActiveVideo = false;
 	bool anyActiveVideoAndConsumed = false;
 	bool anyDroppedPlaceholder = false;
 	bool anyNdiOk = false;
@@ -1284,6 +1311,8 @@ EngineSnapshot BridgeEngine::snapshot() const
 			c.switcherControllingTally =
 				s->switcherControllingTally.load();
 
+			if (activeVideoNow)
+				anyActiveVideo = true;
 			if (activeVideoNow && c.ndiConnections > 0)
 				anyActiveVideoAndConsumed = true;
 			if (s->hadVideoInSession.load() && phOnAir)
@@ -1306,6 +1335,7 @@ EngineSnapshot BridgeEngine::snapshot() const
 	}
 
 	snap.ndiAvailable = anyNdiOk;
+	snap.hasActiveVideo = anyActiveVideo;
 	snap.ndiConnections = totalNdiConns;
 	snap.activeCameraCount = activeCount;
 	snap.overallStatus = computeOverallStatus(

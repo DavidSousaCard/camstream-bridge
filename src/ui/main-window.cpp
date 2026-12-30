@@ -600,14 +600,28 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 		break;
 	case OverallStatus::Waiting:
 	default:
-		lblGlobalStatus_->setText(
-			(snap.ndiAvailable ? QString("● AGUARDANDO")
-					   : QString("● NDI AUSENTE")) +
-			camSuffix);
-		lblGlobalStatus_->setStyleSheet(
-			"background-color: #3B2810; color: #F5A623; "
-			"border: 1px solid #F5A623; border-radius: 9px; "
-			"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+		if (snap.hasActiveVideo && snap.ndiAvailable) {
+			lblGlobalStatus_->setText("● VÍDEO PRONTO" + camSuffix);
+			lblGlobalStatus_->setToolTip(
+				"Celular transmitindo vídeo para o Bridge. Conecte a fonte NDI no Corte/vMix/OBS.");
+			lblGlobalStatus_->setStyleSheet(
+				"background-color: #1B3B2B; color: #5EE07D; "
+				"border: 1px solid #3C8C5A; border-radius: 9px; "
+				"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+		} else {
+			lblGlobalStatus_->setText(
+				(snap.ndiAvailable ? QString("● AGUARDANDO")
+						   : QString("● NDI AUSENTE")) +
+				camSuffix);
+			lblGlobalStatus_->setToolTip(
+				snap.ndiAvailable
+					? "Aguardando transmissão do celular."
+					: "NDI Runtime não encontrado no Windows.");
+			lblGlobalStatus_->setStyleSheet(
+				"background-color: #3B2810; color: #F5A623; "
+				"border: 1px solid #F5A623; border-radius: 9px; "
+				"padding: 7px 14px; font-size: 13px; font-weight: 800;");
+		}
 		break;
 	}
 }
@@ -656,10 +670,20 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 		card->deleteLater();
 	}
 
+	bool settingsChanged = false;
 	for (std::size_t i = 0; i < snap.cameras.size(); ++i) {
-		cameraCards_[i]->updateFromSnapshot(snap.cameras[i],
-						    snap.tallyMode);
+		const auto &cam = snap.cameras[i];
+		const QString qId = QString::fromStdString(cam.id);
+		const QString qNdi = QString::fromStdString(cam.ndiSourceName);
+		if (!qId.isEmpty() && !qNdi.isEmpty() &&
+		    !settings_.cameraNdiNames.contains(qId)) {
+			settings_.cameraNdiNames.insert(qId, qNdi);
+			settingsChanged = true;
+		}
+		cameraCards_[i]->updateFromSnapshot(cam, snap.tallyMode);
 	}
+	if (settingsChanged)
+		persistSettings();
 }
 
 void MainWindow::updateTrayState(const EngineSnapshot &snap)

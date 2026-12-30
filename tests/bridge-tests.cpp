@@ -224,6 +224,25 @@ int main()
 			"DAVID-EVE (CamStream - Galaxy S22)", "Galaxy S22");
 		assert(rAlt2.matchedInput &&
 		       rAlt2.state == camstream::protocol::TallyState::Preview);
+
+		// Formato real medido no Corte 0.3.59 (sem hifen apos NDI):
+		// 1a camera = 'CamStream Bridge', 2a camera = 'CamStream - Galaxy S22'.
+		const std::string xmlCorteReal =
+			"<vmix><inputs>"
+			"<input number=\"1\" title=\"NDI DAVID-EVE (CamStream Bridge)\">NDI DAVID-EVE (CamStream Bridge)</input>"
+			"<input number=\"2\" title=\"NDI DAVID-EVE (CamStream - Galaxy S22)\">NDI DAVID-EVE (CamStream - Galaxy S22)</input>"
+			"</inputs><active>1</active><preview>2</preview></vmix>";
+		const auto apiCorteReal = bridge::parseCorteApiXml(xmlCorteReal);
+		const auto rReal1 = bridge::resolveCorteTallyForSource(
+			apiCorteReal, "CamStream Bridge",
+			"DAVID-EVE (CamStream Bridge)", "Galaxy S23");
+		const auto rReal2 = bridge::resolveCorteTallyForSource(
+			apiCorteReal, "CamStream - Galaxy S22",
+			"DAVID-EVE (CamStream - Galaxy S22)", "Galaxy S22");
+		assert(rReal1.matchedInput &&
+		       rReal1.state == camstream::protocol::TallyState::Program);
+		assert(rReal2.matchedInput &&
+		       rReal2.state == camstream::protocol::TallyState::Preview);
 	}
 
 	std::printf("bridge-tests: OK\n");

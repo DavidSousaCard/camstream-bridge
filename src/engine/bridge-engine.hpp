@@ -94,6 +94,7 @@ struct EngineSnapshot {
 	OverallStatus overallStatus = OverallStatus::Waiting;
 	bool running = false;
 	bool ndiAvailable = false;
+	bool hasActiveVideo = false;
 	int ndiConnections = 0;
 	int activeCameraCount = 0;
 	std::string computerName;
