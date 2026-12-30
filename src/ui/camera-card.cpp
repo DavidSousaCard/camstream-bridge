@@ -204,6 +204,20 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblTallyHint_->setStyleSheet("color: #B8AEC9; font-size: 12px;");
 	tallyRow->addWidget(lblTallyHint_, 1);
 
+	btnToggleRemote_ = new QPushButton("Controle ▾", this);
+	btnToggleRemote_->setCheckable(true);
+	btnToggleRemote_->setCursor(Qt::PointingHandCursor);
+	btnToggleRemote_->setToolTip(
+		"Abrir ou recolher controles remotos da câmera (lente, foco, exposição, WB, blackout)");
+	connect(btnToggleRemote_, &QPushButton::toggled, this,
+		[this](bool open) {
+			if (remotePanel_)
+				remotePanel_->setVisible(open);
+			btnToggleRemote_->setText(open ? "Controle ▴"
+						       : "Controle ▾");
+		});
+	tallyRow->addWidget(btnToggleRemote_);
+
 	btnTogglePower_ = new QPushButton("Desligar", this);
 	btnTogglePower_->setCursor(Qt::PointingHandCursor);
 	btnTogglePower_->setToolTip(
@@ -214,6 +228,111 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	});
 	tallyRow->addWidget(btnTogglePower_);
 	root->addLayout(tallyRow);
+
+	// Linha 6 (retratil): Painel de Controle Remoto (MSG_CONFIG 0x32)
+	remotePanel_ = new QFrame(this);
+	remotePanel_->setStyleSheet(
+		"QFrame { background-color: #14101D; border: 1px solid #372A52; "
+		"border-radius: 8px; }");
+	auto *rl = new QVBoxLayout(remotePanel_);
+	rl->setContentsMargins(12, 10, 12, 10);
+	rl->setSpacing(8);
+
+	lblRemoteStatus_ = new QLabel(
+		"Ative \"Controle remoto\" no CamStream Pro do celular para liberar.",
+		remotePanel_);
+	lblRemoteStatus_->setStyleSheet(
+		"color: #F5A623; font-size: 12px; border: none;");
+	lblRemoteStatus_->setWordWrap(true);
+	rl->addWidget(lblRemoteStatus_);
+
+	auto emitCmd = [this](const std::string &cmd) {
+		if (!deviceId_.empty()) {
+			emit remoteCommandRequested(
+				QString::fromStdString(deviceId_),
+				QString::fromStdString(cmd));
+		}
+	};
+
+	auto *lensRow = new QHBoxLayout();
+	lensRow->setSpacing(6);
+	auto *lblLens = new QLabel("Lente:", remotePanel_);
+	lblLens->setStyleSheet("color: #B8AEC9; font-size: 12px; border: none;");
+	lblLens->setFixedWidth(54);
+	lensRow->addWidget(lblLens);
+
+	btnLens06_ = new QPushButton("0.6x", remotePanel_);
+	btnLens1_ = new QPushButton("1x", remotePanel_);
+	btnLens3_ = new QPushButton("3x", remotePanel_);
+	btnLensFront_ = new QPushButton("Frontal", remotePanel_);
+	connect(btnLens06_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdSetLens("0.6x")); });
+	connect(btnLens1_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdSetLens("1x")); });
+	connect(btnLens3_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdSetLens("3x")); });
+	connect(btnLensFront_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdSetLens("front")); });
+	for (auto *b : {btnLens06_, btnLens1_, btnLens3_, btnLensFront_}) {
+		b->setCursor(Qt::PointingHandCursor);
+		lensRow->addWidget(b);
+	}
+	lensRow->addStretch(1);
+
+	btnBlackout_ = new QPushButton("Blackout OLED", remotePanel_);
+	btnBlackout_->setCursor(Qt::PointingHandCursor);
+	connect(btnBlackout_, &QPushButton::clicked, this, [this, emitCmd] {
+		emitCmd(camstream::cmdSetBlackout(!lastBlackout_));
+	});
+	lensRow->addWidget(btnBlackout_);
+	rl->addLayout(lensRow);
+
+	auto *imgRow = new QHBoxLayout();
+	imgRow->setSpacing(6);
+	auto *lblImg = new QLabel("Imagem:", remotePanel_);
+	lblImg->setStyleSheet("color: #B8AEC9; font-size: 12px; border: none;");
+	lblImg->setFixedWidth(54);
+	imgRow->addWidget(lblImg);
+
+	btnFocus_ = new QPushButton("Foco AF", remotePanel_);
+	btnExpMinus_ = new QPushButton("Exp -", remotePanel_);
+	btnExpPlus_ = new QPushButton("Exp +", remotePanel_);
+	btnWbMinus_ = new QPushButton("WB -", remotePanel_);
+	btnWbPlus_ = new QPushButton("WB +", remotePanel_);
+	btnStreamToggle_ = new QPushButton("Iniciar Stream", remotePanel_);
+
+	connect(btnFocus_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdFocus()); });
+	connect(btnExpMinus_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdExposureStep(-1)); });
+	connect(btnExpPlus_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdExposureStep(1)); });
+	connect(btnWbMinus_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdWbStep(-1)); });
+	connect(btnWbPlus_, &QPushButton::clicked, this,
+		[emitCmd] { emitCmd(camstream::cmdWbStep(1)); });
+	connect(btnStreamToggle_, &QPushButton::clicked, this,
+		[this, emitCmd] {
+			emitCmd(lastPhoneStreaming_
+					? camstream::cmdStopStream()
+					: camstream::cmdStartStream());
+		});
+
+	for (auto *b : {btnFocus_, btnExpMinus_, btnExpPlus_, btnWbMinus_,
+			btnWbPlus_, btnStreamToggle_}) {
+		b->setCursor(Qt::PointingHandCursor);
+	}
+	imgRow->addWidget(btnFocus_);
+	imgRow->addWidget(btnExpMinus_);
+	imgRow->addWidget(btnExpPlus_);
+	imgRow->addWidget(btnWbMinus_);
+	imgRow->addWidget(btnWbPlus_);
+	imgRow->addStretch(1);
+	imgRow->addWidget(btnStreamToggle_);
+	rl->addLayout(imgRow);
+
+	remotePanel_->setVisible(false);
+	root->addWidget(remotePanel_);
 }
 
 void CameraCard::copyNdiName()
@@ -253,6 +372,8 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	deviceId_ = cam.id;
 	lastEnabled_ = cam.enabled;
 	lastCameraMuted_ = cam.cameraMuted;
+	lastBlackout_ = cam.blackoutActive;
+	lastPhoneStreaming_ = cam.phoneStreaming;
 	lastNdiSourceName_ = QString::fromStdString(cam.ndiSourceName);
 	lblName_->setText(QString::fromStdString(cam.name));
 
@@ -478,6 +599,54 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		lblTallyHint_->setText(
 			"Desligada — clique em Ligar para retomar NDI.");
 	}
+
+	// Estado do painel retratil de controle remoto
+	btnToggleRemote_->setEnabled(cam.enabled);
+	if (!cam.enabled && btnToggleRemote_->isChecked())
+		btnToggleRemote_->setChecked(false);
+
+	const bool remoteReady =
+		cam.enabled && cam.connected && cam.hasStatus && cam.remoteEnabled;
+	lblRemoteStatus_->setVisible(!remoteReady);
+	if (!cam.connected) {
+		lblRemoteStatus_->setText(
+			"Aguardando conexão com o celular para liberar o controle remoto.");
+	} else if (!cam.remoteEnabled) {
+		lblRemoteStatus_->setText(
+			"Ative \"Controle remoto\" nas configurações do CamStream Pro no celular para liberar.");
+	}
+
+	for (auto *b : {btnLens06_, btnLens1_, btnLens3_, btnLensFront_,
+			btnFocus_, btnExpMinus_, btnExpPlus_, btnWbMinus_,
+			btnWbPlus_, btnBlackout_, btnStreamToggle_}) {
+		b->setEnabled(remoteReady);
+	}
+
+	const QString lensLower = QString::fromStdString(cam.lens).toLower();
+	const char *activeLensCss =
+		"background-color: #F5A623; color: #14101D; border: none;";
+	btnLens06_->setStyleSheet(lensLower.contains("0.6") ? activeLensCss
+							    : "");
+	btnLens1_->setStyleSheet(lensLower == "1x" ? activeLensCss : "");
+	btnLens3_->setStyleSheet(lensLower.contains("3x") ? activeLensCss : "");
+	btnLensFront_->setStyleSheet(
+		(lensLower.contains("front") || lensLower.contains("frontal"))
+			? activeLensCss
+			: "");
+
+	btnBlackout_->setText(cam.blackoutActive ? "Blackout: ON"
+						 : "Blackout OLED");
+	btnBlackout_->setStyleSheet(
+		cam.blackoutActive
+			? "background-color: #3B2810; color: #F5A623; border: 1px solid #F5A623;"
+			: "");
+
+	btnStreamToggle_->setText(cam.phoneStreaming ? "Parar Stream"
+						     : "Iniciar Stream");
+	btnStreamToggle_->setStyleSheet(
+		cam.phoneStreaming
+			? "background-color: #C81E2B; color: #FFFFFF; border: 1px solid #FF5C67;"
+			: "background-color: #1E7A3C; color: #5EE07D; border: 1px solid #5EE07D;");
 }
 
 } // namespace bridge::ui

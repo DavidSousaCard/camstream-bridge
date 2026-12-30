@@ -40,6 +40,8 @@ signals:
 	void enabledToggled(const QString &deviceId, bool enabled);
 	void renameNdiRequested(const QString &deviceId,
 				const QString &newNdiName);
+	void remoteCommandRequested(const QString &deviceId,
+				    const QString &jsonCmd);
 
 private:
 	void copyNdiName();
@@ -50,6 +52,8 @@ private:
 	QString lastFullNdiName_;
 	bool lastEnabled_ = true;
 	bool lastCameraMuted_ = false;
+	bool lastBlackout_ = false;
+	bool lastPhoneStreaming_ = false;
 	int lastCardBorderState_ = -1;
 
 	QLabel *lblName_ = nullptr;
@@ -68,7 +72,23 @@ private:
 	QPushButton *btnPreview_ = nullptr;
 	QPushButton *btnStandby_ = nullptr;
 	QLabel *lblTallyHint_ = nullptr;
+	QPushButton *btnToggleRemote_ = nullptr;
 	QPushButton *btnTogglePower_ = nullptr;
+
+	// Painel retratil de controle remoto (MSG_CONFIG 0x32)
+	QFrame *remotePanel_ = nullptr;
+	QLabel *lblRemoteStatus_ = nullptr;
+	QPushButton *btnLens06_ = nullptr;
+	QPushButton *btnLens1_ = nullptr;
+	QPushButton *btnLens3_ = nullptr;
+	QPushButton *btnLensFront_ = nullptr;
+	QPushButton *btnFocus_ = nullptr;
+	QPushButton *btnExpMinus_ = nullptr;
+	QPushButton *btnExpPlus_ = nullptr;
+	QPushButton *btnWbMinus_ = nullptr;
+	QPushButton *btnWbPlus_ = nullptr;
+	QPushButton *btnBlackout_ = nullptr;
+	QPushButton *btnStreamToggle_ = nullptr;
 };
 
 } // namespace bridge::ui

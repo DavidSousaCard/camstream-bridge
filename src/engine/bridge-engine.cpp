@@ -917,6 +917,20 @@ void BridgeEngine::setCameraNdiName(const std::string &deviceId,
 	}
 }
 
+bool BridgeEngine::sendCameraConfigCommand(const std::string &deviceId,
+					   const std::string &jsonCmd)
+{
+	if (jsonCmd.empty())
+		return false;
+	auto s = findSession(deviceId);
+	if (!s || !s->enabled.load() || !s->link.connected())
+		return false;
+	const bool ok = s->link.sendConfig(jsonCmd);
+	appendLog("[" + s->displayName() + "] Controle remoto: " + jsonCmd +
+		  (ok ? " (enviado)" : " (falhou)"));
+	return ok;
+}
+
 void BridgeEngine::setAutoReconnect(bool enabled)
 {
 	autoReconnect_.store(enabled);
@@ -1367,6 +1381,9 @@ EngineSnapshot BridgeEngine::snapshot() const
 			c.batteryTempTenthsC = st.batteryTempTenthsC;
 			c.thermalStatus = st.thermalStatus;
 			c.lens = st.lens;
+			c.remoteEnabled = st.remoteEnabled;
+			c.phoneStreaming = st.streaming;
+			c.blackoutActive = st.blackout;
 			c.hasStatus = true;
 		}
 

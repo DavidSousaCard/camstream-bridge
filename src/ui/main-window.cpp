@@ -779,6 +779,12 @@ void MainWindow::updateCameraCards(const EngineSnapshot &snap)
 							 newName.toStdString());
 				persistSettings();
 			});
+		connect(card, &CameraCard::remoteCommandRequested, this,
+			[this](const QString &id, const QString &jsonCmd) {
+				engine_.sendCameraConfigCommand(
+					id.toStdString(),
+					jsonCmd.toStdString());
+			});
 		// Insere antes do stretch final
 		cardsLayout_->insertWidget(
 			static_cast<int>(cameraCards_.size()), card);

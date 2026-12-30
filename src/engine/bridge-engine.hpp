@@ -81,6 +81,9 @@ struct CameraSnapshot {
 	int batteryTempTenthsC = -9999;
 	int thermalStatus = -1;
 	std::string lens;
+	bool remoteEnabled = false;
+	bool phoneStreaming = false;
+	bool blackoutActive = false;
 	bool hasStatus = false;
 
 	camstream::protocol::TallyState tallyState =
@@ -209,6 +212,8 @@ public:
 	void setCameraEnabled(const std::string &deviceId, bool enabled);
 	void setCameraNdiName(const std::string &deviceId,
 			      const std::string &name);
+	bool sendCameraConfigCommand(const std::string &deviceId,
+				     const std::string &jsonCmd);
 
 private:
 	void workerLoop();
