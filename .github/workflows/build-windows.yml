@@ -67,6 +67,11 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/Release/camstream-bridge.exe dist/ -Force
           Copy-Item deps/ffmpeg/bin/*.dll dist/ -Force
+          if (Test-Path camstream-bridge/docs/manual_camstream_bridge.html) {
+            Copy-Item camstream-bridge/docs/manual_camstream_bridge.html dist/ -Force
+          } else {
+            throw 'manual_camstream_bridge.html ausente em docs/'
+          }
 
           $windeploy = Join-Path $env:QT_ROOT_DIR 'bin\windeployqt.exe'
           if (-not (Test-Path $windeploy)) { throw "windeployqt ausente em $windeploy" }

@@ -5,10 +5,12 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -1114,11 +1116,39 @@ QWidget *MainWindow::buildGuidePage()
 	sl->setContentsMargins(20, 18, 20, 18);
 	sl->setSpacing(14);
 
+	auto *guideTopRow = new QHBoxLayout();
 	auto *lblStepsTitle =
 		new QLabel("Como conectar em 3 passos (1 ou mais câmeras)",
 			   stepsCard);
 	lblStepsTitle->setProperty("class", "sectionTitle");
-	sl->addWidget(lblStepsTitle);
+	guideTopRow->addWidget(lblStepsTitle, 1);
+
+	auto *btnFullManual =
+		new QPushButton("Abrir manual completo (HTML)", stepsCard);
+	btnFullManual->setProperty("class", "btnPrimary");
+	btnFullManual->setCursor(Qt::PointingHandCursor);
+	connect(btnFullManual, &QPushButton::clicked, this, [this] {
+		const QString appDir = QCoreApplication::applicationDirPath();
+		const QStringList candidates = {
+			QDir(appDir).filePath("manual_camstream_bridge.html"),
+			QDir(appDir).filePath(
+				"docs/manual_camstream_bridge.html"),
+			QDir(appDir).filePath(
+				"../docs/manual_camstream_bridge.html"),
+		};
+		for (const QString &p : candidates) {
+			if (QFileInfo::exists(p)) {
+				QDesktopServices::openUrl(
+					QUrl::fromLocalFile(p));
+				return;
+			}
+		}
+		QMessageBox::information(
+			this, "Manual completo",
+			"O arquivo manual_camstream_bridge.html não foi encontrado na pasta do programa.");
+	});
+	guideTopRow->addWidget(btnFullManual);
+	sl->addLayout(guideTopRow);
 
 	auto *stepsRow = new QHBoxLayout();
 	stepsRow->setSpacing(14);
