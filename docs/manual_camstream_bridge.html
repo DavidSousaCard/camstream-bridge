@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manual Completo — CamStream Bridge v2.2.0</title>
+  <style>
+    :root {
+      --bg-base: #050608;
+      --bg-sidebar: #0D0F14;
+      --bg-card: #12151C;
+      --bg-card-hover: #1A1F29;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #F5F7FA;
+      --muted: #9BA3B4;
+      --dim: #6B7280;
+      --accent: #F5A623;
+      --accent-dim: rgba(245, 166, 35, 0.14);
+      --accent-border: rgba(245, 166, 35, 0.45);
+      --green: #2ECC71;
+      --green-dim: rgba(46, 204, 113, 0.14);
+      --red: #FF453A;
+      --red-dim: rgba(255, 69, 58, 0.14);
+      --blue: #38BDF8;
+      --blue-dim: rgba(56, 189, 248, 0.14);
+      --sidebar-w: 256px;
+      --radius: 12px;
+      --font: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Ubuntu, sans-serif;
+      --mono: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg-base);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.62;
+    }
+
+    .spectral {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50;
+      background: linear-gradient(90deg, #FF3B30 0%, #F59E0B 25%, #22C55E 50%, #06B6D4 75%, #8B5CF6 100%);
+    }
+
+    .shell { display: flex; min-height: 100vh; padding-top: 3px; }
+
+    .sidebar {
+      position: fixed; top: 3px; bottom: 0; left: 0; width: var(--sidebar-w);
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 18px 14px;
+      overflow-y: auto; z-index: 30;
+    }
+
+    .brand { padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+    .brand-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; }
+    .brand-title span { color: var(--accent); }
+    .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: 0.6px; margin-top: 2px; }
+    .ver-pill {
+      display: inline-block; margin-top: 8px; padding: 2px 9px; border-radius: 999px;
+      background: var(--accent); color: #050608; font-size: 11px; font-weight: 800;
+    }
+
+    .search {
+      width: 100%; margin: 4px 0 12px 0; padding: 8px 10px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      border-radius: 9px; color: var(--text); font-size: 12.5px; outline: none;
+    }
+    .search:focus { border-color: var(--accent-border); background: rgba(255,255,255,0.07); }
+
+    nav a {
+      display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-bottom: 3px;
+      border-radius: 9px; color: var(--muted); text-decoration: none; font-size: 12.8px;
+      border: 1px solid transparent; transition: 0.15s;
+    }
+    nav a:hover { background: var(--bg-card-hover); color: var(--text); }
+    nav a.active { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+    .nav-n {
+      width: 20px; height: 20px; border-radius: 6px; font-size: 10.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,0.06); flex-shrink: 0;
+    }
+    nav a.active .nav-n { background: var(--accent); color: #050608; }
+
+    .sidebar-foot {
+      margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border);
+      font-size: 11.5px; color: var(--dim);
+    }
+
+    main {
+      margin-left: var(--sidebar-w); flex: 1; max-width: 1040px;
+      padding: 32px 36px 72px 36px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(245,166,35,0.10), rgba(18,21,28,0.95));
+      border: 1px solid var(--accent-border); border-radius: 16px;
+      padding: 24px 26px; margin-bottom: 24px;
+    }
+    .hero h1 { margin: 0 0 8px 0; font-size: 26px; font-weight: 800; }
+    .hero p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badge {
+      padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      border: 1px solid var(--border-strong); background: rgba(255,255,255,0.04);
+    }
+    .badge.gold { color: var(--accent); background: var(--accent-dim); border-color: var(--accent-border); }
+    .badge.green { color: var(--green); background: var(--green-dim); border-color: rgba(46,204,113,0.4); }
+    .badge.red { color: var(--red); background: var(--red-dim); border-color: rgba(255,69,58,0.4); }
+    .badge.blue { color: var(--blue); background: var(--blue-dim); border-color: rgba(56,189,248,0.4); }
+
+    section { margin-bottom: 34px; scroll-margin-top: 18px; }
+    h2 {
+      font-size: 19px; font-weight: 800; margin: 0 0 12px 0;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+    h2 .num { color: var(--accent); margin-right: 6px; }
+    h3 { font-size: 15px; font-weight: 700; margin: 16px 0 8px 0; color: var(--text); }
+    p { margin: 0 0 10px 0; color: #D1D6E0; }
+    ul, ol { margin: 0 0 12px 0; padding-left: 20px; color: #D1D6E0; }
+    li { margin-bottom: 5px; }
+
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px; margin-bottom: 14px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+
+    .flow {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      padding: 14px; border-radius: 12px; background: #090B10;
+      border: 1px solid var(--border); margin: 12px 0;
+    }
+    .flow-node {
+      padding: 8px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 700;
+      border: 1px solid var(--border-strong); background: var(--bg-card);
+    }
+    .flow-node.gold { border-color: var(--accent-border); color: var(--accent); }
+    .flow-node.green { border-color: rgba(46,204,113,0.45); color: var(--green); }
+    .flow-arrow { color: var(--accent); font-weight: 800; font-size: 16px; }
+
+    .alert {
+      border-radius: 10px; padding: 12px 15px; margin: 12px 0;
+      border: 1px solid var(--border-strong); background: rgba(255,255,255,0.03);
+      font-size: 13px;
+    }
+    .alert.warn { border-color: var(--accent-border); background: var(--accent-dim); }
+    .alert.danger { border-color: rgba(255,69,58,0.45); background: var(--red-dim); }
+    .alert.ok { border-color: rgba(46,204,113,0.45); background: var(--green-dim); }
+
+    code {
+      font-family: var(--mono); font-size: 12.2px;
+      background: rgba(255,255,255,0.07); padding: 1px 6px; border-radius: 5px;
+      color: #FDE68A;
+    }
+    pre {
+      font-family: var(--mono); font-size: 12.2px; line-height: 1.5;
+      background: #080A0E; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; overflow-x: auto; color: #E2E8F0; margin: 10px 0;
+    }
+
+    table {
+      width: 100%; border-collapse: collapse; margin: 10px 0 14px 0;
+      background: var(--bg-card); border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    th, td {
+      text-align: left; padding: 10px 12px; font-size: 13px;
+      border-bottom: 1px solid var(--border); vertical-align: top;
+    }
+    th { background: #0D1017; color: var(--accent); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; }
+    tr:last-child td { border-bottom: none; }
+
+    .faq {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 11px; padding: 14px 16px; margin-bottom: 10px;
+    }
+    .faq-q { font-weight: 700; color: #FFFFFF; margin-bottom: 5px; font-size: 13.8px; }
+    .faq-tag {
+      display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 5px;
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase;
+      background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,69,58,0.35);
+    }
+    .faq-tag.warn { background: var(--accent-dim); color: var(--accent); border-color: var(--accent-border); }
+    .faq-tag.info { background: var(--blue-dim); color: var(--blue); border-color: rgba(56,189,248,0.35); }
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .sidebar { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .shell { flex-direction: column; }
+      main { margin-left: 0; padding: 20px 18px 48px 18px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="spectral"></div>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-title">CAMSTREAM <span>BRIDGE</span></div>
+        <div class="brand-sub">MANUAL OFICIAL DO ECOSSISTEMA</div>
+        <span class="ver-pill">v2.2.0</span>
+      </div>
+      <input id="searchBox" class="search" type="search" placeholder="Buscar erro, porta, ajuste..." />
+      <nav id="nav">
+        <a href="#ecossistema" class="active"><span class="nav-n">1</span>Visão do Ecossistema</a>
+        <a href="#requisitos"><span class="nav-n">2</span>Requisitos, Softwares &amp; Drivers</a>
+        <a href="#instalacao"><span class="nav-n">3</span>Instalação e Firewall</a>
+        <a href="#interface"><span class="nav-n">4</span>Guia de Cada Tela</a>
+        <a href="#modos"><span class="nav-n">5</span>Modos de Uso (NDI, SRT, USB)</a>
+        <a href="#ajustes"><span class="nav-n">6</span>Ajustes e Recomendações</a>
+        <a href="#problemas"><span class="nav-n">7</span>Erros &amp; Soluções</a>
+        <a href="#diagnostico"><span class="nav-n">8</span>Diagnóstico e Logs</a>
+        <a href="#licencas"><span class="nav-n">9</span>Licenças e Créditos</a>
+      </nav>
+      <div class="sidebar-foot">
+        Duo Mídia &amp; Apps • Offline<br/>
+        Compatível com CamStream Pro v3.2.1+
+      </div>
+    </aside>
+
+    <main>
+      <div class="hero">
+        <h1>Manual Completo — CamStream Bridge</h1>
+        <p>
+          Guia prático para operadores, técnicos e voluntários de igreja: tudo que é necessário para instalar, configurar, operar em multicâmera e resolver qualquer problema no ecossistema <strong>CamStream Pro + Link + Bridge</strong>.
+        </p>
+        <div class="badges">
+          <span class="badge gold">Bridge v2.2.0</span>
+          <span class="badge green">NDI® + SRT Paralelo</span>
+          <span class="badge blue">Tally Corte / vMix / SMIX</span>
+          <span class="badge red">PIN LAN Opcional</span>
+        </div>
+      </div>
+
+      <!-- 1. ECOSSISTEMA -->
+      <section id="ecossistema">
+        <h2><span class="num">1.</span>Visão Geral do Ecossistema</h2>
+        <p>O ecossistema CamStream transforma celulares Android em câmeras de transmissão profissional com baixa latência, sem cabos longos nem placas de captura caras.</p>
+        <div class="flow">
+          <div class="flow-node">Celular(es) • CamStream Pro<br/><small style="color:var(--muted)">Modo Link (H.264/H.265 + Opus)</small></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-node gold">CamStream Bridge (PC)<br/><small style="color:var(--muted)">Recebe Link • Publica NDI + SRT</small></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-node green">Corte / vMix / SMIX / OBS<br/><small style="color:var(--muted)">ou Zoom / Teams / Meet</small></div>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Componente</th><th>Plataforma</th><th>Papel</th><th>Licença</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>CamStream Pro</strong></td><td>Android 8+ (Camera2)</td><td>Captura câmera e áudio, gera H.264/H.265 + Opus 48 kHz, exibe Tally e telemetria.</td><td>Produto pago</td></tr>
+            <tr><td><strong>CamStream Bridge</strong></td><td>Windows 10/11 &amp; Linux x64</td><td>Recebe 1 ou mais celulares via Link e publica fontes <strong>NDI®</strong> e <strong>SRT</strong> para switchers e chamadas.</td><td>Gratuito</td></tr>
+            <tr><td><strong>CamStream Link</strong></td><td>Plugin OBS Studio 31+</td><td>Alternativa nativa direta para quem usa <strong>somente o OBS</strong> (menor latência: ~150 ms).</td><td>Gratuito (GPL v2+)</td></tr>
+            <tr><td><strong>camstream-core</strong></td><td>C++17 (biblioteca)</td><td>Protocolo CSLK compartilhado (descoberta, conexão, Tally, STATUS, CONFIG, PIN e USB/ADB).</td><td>Open source (MIT)</td></tr>
+          </tbody>
+        </table>
+        <div class="alert warn">
+          <strong>Regra importante (cliente único):</strong> cada celular aceita apenas <strong>1 cliente TCP por vez</strong> na porta <code>47812</code>. Não mantenha o mesmo celular aberto simultaneamente no plugin <em>CamStream Link</em> do OBS e no <em>CamStream Bridge</em>. Para enviar a mesma câmera para OBS e Corte ao mesmo tempo, conecte pelo <strong>Bridge</strong> e adicione a fonte NDI nos dois.
+        </div>
+      </section>
+
+      <!-- 2. REQUISITOS -->
+      <section id="requisitos">
+        <h2><span class="num">2.</span>Requisitos, Softwares e Drivers Necessários</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Computador (Receptor)</h3>
+            <ul>
+              <li><strong>SO:</strong> Windows 10/11 64-bit (recomendado) ou Linux x64.</li>
+              <li><strong>CPU:</strong> 4 núcleos ou mais (ex.: Ryzen 5 / Core i5). Para 2–4 câmeras 1080p simultâneas, prefira 6+ núcleos ou GPU com decode por hardware (D3D11VA).</li>
+              <li><strong>RAM:</strong> 8 GB mínimo (16 GB+ recomendado em multicâmera).</li>
+              <li><strong>GPU:</strong> qualquer GPU compatível com Direct3D 11 (Windows) — o Bridge usa <strong>D3D11VA</strong> automaticamente para aliviar a CPU.</li>
+              <li><strong>Rede:</strong> cabo Gigabit Ethernet no PC (fortemente recomendado em cultos e eventos ao vivo).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Celular(es) (Câmeras)</h3>
+            <ul>
+              <li><strong>Android:</strong> 8.0+ (API 26) com suporte Camera2.</li>
+              <li><strong>App:</strong> <strong>CamStream Pro v3.2.1+</strong> (recomendado para PIN LAN e rótulos <em>OBS / Bridge</em>).</li>
+              <li><strong>Wi-Fi:</strong> rede <strong>5 GHz</strong> dedicada próxima às câmeras (evite 2.4 GHz lotado com público).</li>
+              <li><strong>Energia:</strong> carregador de boa qualidade ou powerbank em eventos acima de 1 hora.</li>
+              <li><strong>Dica de estabilidade:</strong> desative economia de bateria para o CamStream Pro e ative <em>Não Perturbe</em>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3>Softwares externos necessários (gratuitos)</h3>
+        <table>
+          <thead>
+            <tr><th>Software / Driver</th><th>Obrigatório?</th><th>Para que serve</th><th>Onde baixar</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>NDI® 6 Tools (Runtime)</strong></td>
+              <td><strong>Sim (para NDI)</strong></td>
+              <td>Fornece a DLL oficial <code>Processing.NDI.Lib.x64.dll</code> carregada dinamicamente pelo Bridge (o Bridge não redistribui binários NDI). Também inclui <em>NDI Studio Monitor</em> (teste) e <em>NDI Webcam</em> (Zoom/Teams/Meet).</td>
+              <td><code>https://ndi.video/tools/</code></td>
+            </tr>
+            <tr>
+              <td><strong>Switcher / Receptor</strong></td>
+              <td>Sim</td>
+              <td><strong>Corte</strong>, <strong>vMix</strong>, <strong>SMIX</strong>, <strong>Wirecast</strong> ou <strong>OBS Studio 31+</strong> (com DistroAV para NDI ou <em>Fonte de Mídia</em> para SRT).</td>
+              <td>Site oficial de cada software</td>
+            </tr>
+            <tr>
+              <td><strong>Driver USB OEM + ADB</strong></td>
+              <td>Somente p/ USB</td>
+              <td>Permite descoberta automática via cabo USB (ex.: Samsung USB Driver para Galaxy S22/S23 Ultra).</td>
+              <td>Site do fabricante / Android Platform Tools</td>
+            </tr>
+            <tr>
+              <td><strong>Visual C++ Redistributable 2022 x64</strong></td>
+              <td>Normalmente já instalado</td>
+              <td>Bibliotecas base do Windows para executáveis compilados com MSVC.</td>
+              <td>Microsoft (oficial)</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 3. INSTALAÇÃO E FIREWALL -->
+      <section id="instalacao">
+        <h2><span class="num">3.</span>Instalação, Atualização e Firewall</h2>
+        <div class="card">
+          <h3>Opção A — Instalador unificado Windows (recomendado)</h3>
+          <ol>
+            <li>Baixe o arquivo <code>CamStream-Setup-2.2.0.msi</code> (ou versão mais recente).</li>
+            <li>No assistente, marque os componentes desejados usando as caixas de seleção:
+              <ul>
+                <li><strong>CamStream Bridge:</strong> programa desktop para Corte / vMix / SMIX / OBS (NDI + SRT).</li>
+                <li><strong>CamStream Link (Plugin OBS):</strong> plugin nativo opcional para uso direto somente no OBS Studio.</li>
+              </ul>
+            </li>
+            <li>Conclua a instalação e abra o <strong>CamStream Bridge</strong> pelo Menu Iniciar ou atalho.</li>
+          </ol>
+          <p><strong>Opção B — Pacote portátil (.zip):</strong> extraia a pasta completa (executável + DLLs Qt6 LGPL + DLLs FFmpeg LGPL) e execute <code>camstream-bridge.exe</code> sem alterar o sistema.</p>
+          <div class="alert ok">
+            <strong>Sem DLLs NDI no instalador:</strong> o Bridge respeita 100% os termos da Vizrt. Instale o <strong>NDI Tools</strong> uma única vez no computador e reabra o Bridge.
+          </div>
+        </div>
+
+        <h3>Portas de rede e Firewall do Windows (perfil Privado)</h3>
+        <p>Na primeira execução, permita o acesso no aviso do Windows Defender Firewall para <strong>Redes Privadas</strong>. Se precisar criar regras manuais em <code>wf.msc</code>:</p>
+        <table>
+          <thead>
+            <tr><th>Serviço</th><th>Porta / Protocolo</th><th>Direção</th><th>Observação</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>CamStream Link — Descoberta</td><td><code>47810/UDP</code></td><td>Entrada (PC)</td><td>Obrigatória para localizar celulares automaticamente na LAN.</td></tr>
+            <tr><td>CamStream Link — Mídia, Tally &amp; Controle</td><td><code>47812/TCP</code></td><td>Saída (PC → Celular)</td><td>Vídeo H.264/H.265, áudio Opus, Tally, STATUS, CONFIG e PIN.</td></tr>
+            <tr><td>Tally automático (Corte / vMix / SMIX)</td><td><code>8088/TCP</code></td><td>Localhost (PC)</td><td>Leitura da API XML <code>http://127.0.0.1:8088/api/</code> a cada 250 ms.</td></tr>
+            <tr><td>Saída SRT do Bridge</td><td><code>9000/UDP</code> (padrão)</td><td>Entrada (Listener)</td><td>Configurável entre <code>1024–65535</code> na tela <em>Áudio &amp; Saídas</em>.</td></tr>
+            <tr><td>NDI® (Vizrt)</td><td><code>5353/UDP</code> + <code>5960–5990/TCP</code></td><td>Entrada / Saída</td><td>Gerenciado automaticamente pelo NDI Runtime.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 4. INTERFACE -->
+      <section id="interface">
+        <h2><span class="num">4.</span>Guia Detalhado de Cada Tela (v2.2.0)</h2>
+        <div class="card">
+          <h3>Cabeçalho fixo e selo de status geral</h3>
+          <table>
+            <thead><tr><th>Selo</th><th>Significado</th></tr></thead>
+            <tbody>
+              <tr><td><strong style="color:var(--green)">● NO AR</strong></td><td>Pelo menos uma câmera transmitindo vídeo e sendo consumida por um switcher/receptor NDI.</td></tr>
+              <tr><td><strong style="color:#5EE07D">● VÍDEO PRONTO</strong></td><td>O celular está enviando vídeo ao Bridge, mas o switcher ainda não abriu/selecionou a fonte NDI.</td></tr>
+              <tr><td><strong style="color:var(--accent)">● AGUARDANDO</strong></td><td>Bridge pronto e placeholder no ar; nenhuma transmissão ativa (inclui celular parado intencionalmente).</td></tr>
+              <tr><td><strong style="color:var(--red)">● SEM SINAL</strong></td><td>A transmissão caiu durante uma live ativa — o <strong>placeholder animado</strong> entrou no ar automaticamente.</td></tr>
+              <tr><td><strong style="color:var(--red)">● NDI AUSENTE</strong></td><td>NDI Runtime não encontrado neste Windows. Instale o NDI Tools e reabra o Bridge.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Tela 1 — Câmeras (+ Dock inferior)</h3>
+            <ul>
+              <li><strong>Cartão por celular:</strong> nome editável (clique em renomear para definir o nome NDI fixo), borda colorida acompanhando o Tally (<strong>Vermelho = PROGRAM</strong>, <strong>Verde = PREVIEW</strong>, <strong>Neutro = STANDBY</strong>).</li>
+              <li><strong>Preview ao vivo 16:9:</strong> miniatura leve a 5 fps (gerada após o envio NDI — <code>0 ms</code> de atraso no vídeo).</li>
+              <li><strong>Telemetria:</strong> IP, resolução/fps, latência estimada, bateria (%), temperatura (°C) e VU meter segmentado estéreo.</li>
+              <li><strong>Alertas de saúde:</strong> <span style="color:var(--accent)"><strong>Âmbar</strong></span> (&lt;25% bateria ou ≥42 °C) e <span style="color:var(--red)"><strong>Vermelho + notificação</strong></span> (&lt;12% ou ≥45 °C).</li>
+              <li><strong>Botão Copiar:</strong> copia o nome exato da fonte NDI para conferência no switcher.</li>
+              <li><strong>Tally manual:</strong> botões <em>Program / Preview / Standby</em> (disponíveis quando o modo de Tally é <em>Manual</em>).</li>
+              <li><strong>Controle ▾ (retrátil):</strong> lente (<code>0.6x / 1x / 3x / Frontal</code>), foco, exposição, WB, blackout OLED e iniciar/parar stream — exige <em>Controle remoto (OBS / Bridge)</em> ligado no celular.</li>
+              <li><strong>Desligar câmera:</strong> libera imediatamente a porta <code>47812</code> do celular (útil para devolver a câmera ao OBS Link).</li>
+              <li><strong>Dock inferior:</strong> ganho rápido sincronizado, VU meter master, mudo global, modo de Tally ativo, porta <code>UDP 47810</code> e botão <strong>+ Adicionar IP</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Tela 2 — Áudio &amp; Saídas</h3>
+            <ul>
+              <li><strong>Áudio Master (Saída NDI):</strong> slider de ganho de <code>-12 dB</code> a <code>+30 dB</code> (padrão <code>+18 dB</code>), VU meter estéreo de 24 segmentos e botão <strong>Mudo</strong>.</li>
+              <li><strong>Canais por Câmera:</strong> lista dinâmica com VU meter individual em tempo real, leitura em dB e botão <strong>Mudo</strong> por câmera.</li>
+              <li><strong>Saídas NDI Ativas:</strong> nome completo da fonte (ex.: <code>PC (CamStream Bridge)</code>), estado ao vivo, quantos programas estão recebendo e botão <strong>Copiar</strong>.</li>
+              <li><strong>Saída SRT (MPEG-TS sem re-encode):</strong> chave ligar/desligar, modo (<em>Listener</em> ou <em>Caller</em>), host de destino, porta (padrão <code>9000</code>), latência (<code>20–2000 ms</code>, padrão <code>120 ms</code>), indicador ao vivo de pacotes enviados e botão <strong>Copiar URL</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Tela 3 — Configurações</h3>
+            <ul>
+              <li><strong>Modo de Tally:</strong> <em>Automático (Corte / vMix / SMIX / NDI)</em>, <em>Manual</em> ou <em>Desligado</em>.</li>
+              <li><strong>Prefixo NDI padrão:</strong> usado para nomear novas câmeras (padrão <code>CamStream Bridge</code>).</li>
+              <li><strong>PIN LAN (opcional):</strong> deve ser idêntico ao PIN de 6 dígitos exibido no app quando <em>Exigir PIN na rede local</em> estiver ativo. Deixe vazio para conectar sem PIN.</li>
+              <li><strong>Comportamento (chaves):</strong> minimizar para a bandeja ao fechar, reconexão automática, miniatura de preview ao vivo (5 fps) e iniciar com o Windows (padrão <strong>desligado</strong>).</li>
+              <li><strong>Pasta de logs:</strong> exibe o caminho local e botão <strong>Abrir pasta</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Telas 4 &amp; 5 — Logs e Guia rápido</h3>
+            <ul>
+              <li><strong>Logs de Sistema:</strong> filtros por categoria (<em>Todos, Conexão, Tally, Controle Remoto, Alertas</em>), busca por texto em tempo real, <strong>Copiar</strong>, <strong>Limpar</strong>, <strong>Abrir pasta</strong> e <strong>Exportar diagnóstico (.zip)</strong>.</li>
+              <li><strong>Guia rápido:</strong> resumo offline de 3 passos, legenda de cores e principais soluções para consulta rápida durante o evento.</li>
+              <li><strong>Bandeja do sistema:</strong> ícone colorido por estado (verde/âmbar/vermelho/cinza), menu <em>Abrir / Tally rápido / Sair</em> e notificações apenas para eventos críticos (queda de sinal, bateria crítica, temperatura alta).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MODOS DE USO -->
+      <section id="modos">
+        <h2><span class="num">5.</span>Modos de Uso Passo a Passo</h2>
+
+        <div class="card">
+          <h3>5.1. Uso padrão com Corte, vMix, SMIX ou OBS (NDI)</h3>
+          <ol>
+            <li>Abra o <strong>CamStream Bridge</strong> no PC.</li>
+            <li>Abra o <strong>CamStream Pro</strong> no celular (na mesma rede Wi-Fi 5 GHz). O protocolo <strong>Link</strong> já vem selecionado por padrão em novas instalações.</li>
+            <li>Toque em <strong>Transmitir</strong> no celular. O cartão aparece automaticamente em <strong>Câmeras</strong>.</li>
+            <li>No switcher, adicione uma entrada <strong>NDI</strong> e selecione:
+              <ul>
+                <li>1ª câmera: <code>NOME-DO-PC (CamStream Bridge)</code></li>
+                <li>2ª câmera em diante: <code>NOME-DO-PC (CamStream - Nome)</code></li>
+              </ul>
+            </li>
+            <li>No <strong>Corte / vMix / SMIX</strong>, o Tally automático funciona sem configuração extra (via API XML porta <code>8088</code>). No vMix e OBS+DistroAV, o Tally nativo NDI também funciona.</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h3>5.2. Operação Multicâmera (2 ou mais celulares)</h3>
+          <ul>
+            <li>Cada celular gera uma fonte NDI independente, com nome salvo por <code>deviceId</code> no <code>config.ini</code> — mesmo reiniciando o PC, as câmeras não trocam de posição/nome.</li>
+            <li>Renomeie cada cartão com nomes claros (ex.: <code>Cam 1 - Altar</code>, <code>Cam 2 - Púlpito</code>) para facilitar a leitura do Tally automático no switcher.</li>
+            <li>Para manter latência baixa e fluidez com várias câmeras, mantenha o PC no cabo Ethernet e use Wi-Fi 5 GHz com bom sinal.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>5.3. Saída SRT (paralela ao NDI, sem re-encode)</h3>
+          <p>O SRT envia o vídeo H.264/H.265 e o áudio Opus originais da câmera ativa em MPEG-TS, com <strong>zero re-encode</strong> e em paralelo ao NDI.</p>
+          <ul>
+            <li><strong>No celular:</strong> continue normalmente no modo <strong>Link</strong> (não mude para SRT no app).</li>
+            <li><strong>No Bridge (Áudio &amp; Saídas → Saída SRT):</strong>
+              <ul>
+                <li>Escolha <strong>Listener</strong>, porta <code>9000</code>, latência <code>120 ms</code> e ative a chave.</li>
+                <li>Clique em <strong>Copiar URL</strong>. Se o receptor estiver no <em>mesmo PC</em>, substitua <code>&lt;IP-DESTE-PC&gt;</code> por <code>127.0.0.1</code>:</li>
+              </ul>
+            </li>
+          </ul>
+          <pre>srt://127.0.0.1:9000?mode=caller&amp;latency=120000</pre>
+          <ul>
+            <li><strong>No OBS:</strong> adicione uma <em>Fonte de Mídia</em>, desmarque <em>Arquivo local</em> e cole a URL em <em>Entrada</em>. O selo do Bridge muda para <strong>● TRANSMITINDO (X pcts)</strong>.</li>
+            <li><strong>Modo Caller:</strong> use para enviar o fluxo diretamente para um servidor/switcher remoto (informe IP/host e porta do receptor).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>5.4. Pareamento por PIN na rede local (segurança)</h3>
+          <p>Ideal para redes Wi-Fi compartilhadas onde outros computadores não devem conseguir conectar no seu celular.</p>
+          <ol>
+            <li>No <strong>CamStream Pro</strong> (seção <em>Link</em>), ative <strong>Exigir PIN na rede local</strong>. Um PIN de 6 dígitos será exibido (com botão <em>Novo PIN</em> para trocar quando quiser).</li>
+            <li>No <strong>CamStream Bridge</strong> (<em>Configurações → Tally e Fonte NDI</em>), digite exatamente o mesmo PIN no campo <strong>PIN LAN (opcional)</strong> e clique em <strong>Aplicar PIN</strong>.</li>
+            <li>Se o PIN estiver errado ou vazio, o cartão do Bridge exibe <strong>🔒 PIN INCORRETO</strong> e o celular ignora a tentativa sem piscar o HUD.</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h3>5.5. Zoom, Microsoft Teams, Google Meet e Discord</h3>
+          <p>Para usar o celular como webcam profissional sem precisar de placa de captura:</p>
+          <ol>
+            <li>Abra a ferramenta gratuita <strong>NDI Webcam</strong> (incluída no pacote <em>NDI Tools</em>).</li>
+            <li>Selecione a fonte <code>CamStream Bridge</code> em um dos slots de vídeo.</li>
+            <li>No Zoom / Teams / Meet / Discord, escolha <strong>NDI Webcam Video</strong> como câmera e <strong>NDI Webcam Audio</strong> (ou o microfone do PC) como microfone.</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 6. AJUSTES -->
+      <section id="ajustes">
+        <h2><span class="num">6.</span>Ajustes, Recomendações e Arquivos Locais</h2>
+        <table>
+          <thead><tr><th>Parâmetro</th><th>Padrão</th><th>Recomendação para cultos / eventos ao vivo</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Protocolo / Codec</strong></td><td>Link / H.264</td><td>Use <strong>H.264</strong> em 1080p30 (menor aquecimento e menor latência: ~150 ms no Link, ~225 ms no Bridge→NDI→Corte). Use H.265 apenas se a rede for limitada e o PC for forte.</td></tr>
+            <tr><td><strong>Bitrate no app</strong></td><td>8 Mbps (Padrão)</td><td>8 Mbps oferece ótimo equilíbrio entre imagem e latência. Bitrates muito altos aumentam ligeiramente a latência em Wi-Fi congestionado.</td></tr>
+            <tr><td><strong>Ganho de áudio (Bridge)</strong></td><td><code>+18 dB</code></td><td>Ajuste pelo VU meter do Bridge/Corte para picos em torno de <code>-12</code> a <code>-6 dBFS</code> sem acender vermelho constante. O Bridge não aplica ganho escondido: o único ajuste é o slider.</td></tr>
+            <tr><td><strong>Latência SRT</strong></td><td><code>120 ms</code></td><td>Em LAN/localhost, <code>80–120 ms</code>. Em internet pública ou Wi-Fi instável, <code>200–400 ms</code>.</td></tr>
+            <tr><td><strong>Miniatura nos cartões</strong></td><td>Ligada (5 fps)</td><td>Não adiciona atraso ao NDI. Desligue apenas em PCs muito antigos com 4+ câmeras simultâneas.</td></tr>
+          </tbody>
+        </table>
+        <div class="card">
+          <h3>Onde ficam os arquivos do usuário</h3>
+          <ul>
+            <li><strong>Configurações (<code>config.ini</code>):</strong> <code>%APPDATA%\DuoMidia\CamStream Bridge\config.ini</code> (salva ganho, mudo, modo Tally, nomes NDI por <code>deviceId</code>, SRT, PIN LAN e preferências da UI).</li>
+            <li><strong>Logs em arquivo:</strong> <code>%LOCALAPPDATA%\DuoMidia\CamStream Bridge\logs\</code> (acessível pelo botão <em>Abrir pasta</em>).</li>
+            <li><strong>Registro do Windows:</strong> o Bridge <em>não</em> altera o registro, exceto a chave <code>HKCU\...\Run\CamStreamBridge</code> se você marcar explicitamente <em>Iniciar com o Windows</em>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 7. ERROS E SOLUÇÕES -->
+      <section id="problemas">
+        <h2><span class="num">7.</span>Catálogo de Erros e Soluções</h2>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag">NDI</span>Banner vermelho "NDI Runtime não encontrado neste computador"</div>
+          <p><strong>Causa:</strong> o pacote NDI Tools / Runtime ainda não está instalado neste Windows.<br/>
+          <strong>Solução:</strong> clique em <em>Baixar NDI Tools</em> (ou acesse <code>https://ndi.video/tools/</code>), instale o pacote gratuito da Vizrt e feche/reabra o CamStream Bridge.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag warn">Corte</span>Aviso "NDI Runtime not installed" aparece no Corte</div>
+          <p><strong>Causa:</strong> pode ser falso aviso se o NDI Tools foi instalado depois de abrir o Corte.<br/>
+          <strong>Solução:</strong> feche e reabra o Corte completamente. Se persistir, reinstale o NDI 6 Tools e reinicie o Windows.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag">Conexão</span>Log em loop: "link: conectado → link: sem bytes, reconectando"</div>
+          <p><strong>Causa:</strong> quase sempre o <strong>OBS Studio</strong> está com uma fonte <em>CamStream Link</em> aberta para o mesmo celular (ou outro PC na rede está conectado nele). O celular aceita <strong>1 cliente por vez</strong>.<br/>
+          <strong>Solução:</strong> desative/remova a fonte Link daquele celular no OBS (ou clique em <em>Desligar</em> no cartão do Bridge se quiser usar somente o OBS).</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag warn">Descoberta</span>Celular não aparece automaticamente na tela Câmeras</div>
+          <p><strong>Causas comuns:</strong> celular e PC em redes/VLANs diferentes, Wi-Fi de visitantes com isolamento de clientes (<em>AP Isolation</em>) ou Firewall do Windows bloqueando <code>UDP 47810</code>.<br/>
+          <strong>Solução:</strong> confirme mesma rede (perfil Privado), libere <code>47810/UDP</code> e <code>47812/TCP</code> no Firewall ou clique em <strong>+ Adicionar IP</strong> no dock inferior e digite o IP do celular.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag">PIN</span>Cartão mostra "🔒 PIN INCORRETO"</div>
+          <p><strong>Causa:</strong> o celular está com <em>Exigir PIN na rede local</em> ligado e o PIN configurado no Bridge está vazio ou diferente.<br/>
+          <strong>Solução:</strong> confira os 6 dígitos na seção <em>Link</em> do celular, digite em <em>Configurações → PIN LAN (opcional)</em> no Bridge e clique em <strong>Aplicar PIN</strong>.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag">SRT</span>Status "● TRANSMITINDO (0 pcts)" e sem imagem no OBS</div>
+          <p><strong>Causa:</strong> o OBS conectou ao SRT do Bridge, mas nenhuma câmera está enviando vídeo para o Bridge (ex.: celular parado ou ocupado pelo plugin OBS Link).<br/>
+          <strong>Solução:</strong> verifique primeiro se a miniatura ao vivo está mexendo na aba <em>Câmeras</em> do Bridge. Na URL do OBS em localhost, use <code>srt://127.0.0.1:9000?mode=caller&amp;latency=120000</code>.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag warn">Tally</span>Tally automático não acende no Corte / vMix / SMIX</div>
+          <p><strong>Causa:</strong> modo de Tally fora de <em>Automático</em>, API web porta <code>8088</code> desligada no switcher ou nome da entrada diferente da fonte NDI.<br/>
+          <strong>Solução:</strong> confirme <em>Configurações → Modo de Tally: Automático</em>. No Corte/vMix/SMIX, verifique se a API HTTP <code>8088</code> está ativa. Nos logs do Bridge, filtre por <code>Tally</code> para ver exatamente quais entradas o switcher está retornando.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag info">Áudio</span>Áudio não sai no NDI Studio Monitor ou no Corte</div>
+          <p><strong>Solução:</strong> (1) confira se o áudio está ligado no CamStream Pro e se o medidor <em>MIC</em> do celular se mexe; (2) verifique se o botão <em>Mudo</em> não está ativo no Bridge (nem no master nem no cartão); (3) ajuste o ganho em <em>Áudio &amp; Saídas</em>; (4) no Studio Monitor, ative <em>Show VU Meters</em> e confira a saída de áudio.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag warn">Vídeo</span>Imagem trocou para "AGUARDANDO CONEXÃO" (placeholder animado)</div>
+          <p><strong>Causa:</strong> o vídeo parou ou o atraso de rede passou de 2 segundos — o placeholder entra automaticamente para evitar tela preta no ar.<br/>
+          <strong>Solução:</strong> verifique o Wi-Fi do celular (aproxime do roteador 5 GHz), se o celular entrou em economia de energia ou se o app foi fechado. Assim que o sinal estabiliza, o vídeo volta sozinho.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag warn">Energia</span>Celular esquentando rápido ou alerta âmbar/vermelho</div>
+          <p><strong>Solução:</strong> mantenha em <strong>H.264 1080p30</strong>, reduza o brilho da tela ou ative o <strong>Modo Economia / Blackout OLED</strong> (ícone de lua no app — mantém vídeo, HDMI e Tally ativos com tela preta). Evite carregar rápido durante live em ambiente quente; acima de 45 °C dê pausa ou ventile o aparelho.</p>
+        </div>
+
+        <div class="faq">
+          <div class="faq-q"><span class="faq-tag info">Windows</span>Aviso do SmartScreen / Windows Defender ao baixar o instalador</div>
+          <p><strong>Causa:</strong> instaladores independentes sem certificado comercial EV (pago anualmente) exibem aviso de editor desconhecido no Windows SmartScreen.<br/>
+          <strong>Solução:</strong> baixe sempre do repositório/link oficial do CamStream e confira o <code>SHA256SUMS.txt</code> quando disponível. Em caso de dúvida, você também pode usar o pacote portátil <code>.zip</code>.</p>
+        </div>
+      </section>
+
+      <!-- 8. DIAGNÓSTICO -->
+      <section id="diagnostico">
+        <h2><span class="num">8.</span>Diagnóstico, Logs e Suporte</h2>
+        <div class="card">
+          <p>Quando precisar de ajuda técnica ou reportar um problema após um teste de bancada:</p>
+          <ol>
+            <li>Abra a tela <strong>Logs de Sistema</strong> para ver eventos em tempo real (use os filtros <em>Conexão</em>, <em>Tally</em>, <em>Controle Remoto</em> ou <em>Alertas</em>).</li>
+            <li>Clique em <strong>Exportar diagnóstico</strong> (na barra lateral esquerda ou na tela de logs) e salve o arquivo <code>camstream-bridge-diagnostico-YYYYMMDD-HHMMSS.zip</code>.</li>
+            <li>Envie esse <code>.zip</code> junto com uma descrição curta: modelo do celular, software receptor (Corte/vMix/SMIX/OBS), se estava no Wi-Fi ou USB e se o problema ocorre em 1 ou mais câmeras.</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 9. LICENÇAS -->
+      <section id="licencas">
+        <h2><span class="num">9.</span>Licenças e Créditos</h2>
+        <div class="card">
+          <ul>
+            <li><strong>Qt 6 Widgets / Network:</strong> licenciado sob LGPL v3 (ligação dinâmica).</li>
+            <li><strong>FFmpeg (avcodec, avformat, avutil, swresample):</strong> licenciado sob LGPL v2.1+ (ligação dinâmica; <code>https://ffmpeg.org</code>). Compilado sem <code>--enable-gpl</code> e sem <code>--enable-nonfree</code>.</li>
+            <li><strong>NDI®:</strong> utiliza o runtime oficial instalado pelo usuário no sistema. Nenhuma DLL NDI é redistribuída. <em>NDI® is a registered trademark of Vizrt NDI AB</em> (<code>https://ndi.video</code>).</li>
+            <li><strong>libopus:</strong> licença BSD.</li>
+            <li><strong>CamStream Core:</strong> licença MIT.</li>
+            <li><strong>CamStream Link (plugin OBS):</strong> licença GPL v2+ (módulo separado).</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const searchBox = document.getElementById('searchBox');
+    const blocks = Array.from(document.querySelectorAll('main section, .faq'));
+    searchBox.addEventListener('input', () => {
+      const q = searchBox.value.trim().toLowerCase();
+      document.querySelectorAll('main section').forEach(sec => {
+        if (!q) {
+          sec.classList.remove('hidden');
+          sec.querySelectorAll('.faq').forEach(f => f.classList.remove('hidden'));
+          return;
+        }
+        const faqs = sec.querySelectorAll('.faq');
+        if (faqs.length > 0) {
+          let any = false;
+          faqs.forEach(f => {
+            const hit = f.innerText.toLowerCase().includes(q);
+            f.classList.toggle('hidden', !hit);
+            if (hit) any = true;
+          });
+          sec.classList.toggle('hidden', !any && !sec.querySelector('h2').innerText.toLowerCase().includes(q));
+        } else {
+          sec.classList.toggle('hidden', !sec.innerText.toLowerCase().includes(q));
+        }
+      });
+    });
+
+    const links = Array.from(document.querySelectorAll('#nav a'));
+    const sections = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+    window.addEventListener('scroll', () => {
+      let current = sections[0];
+      for (const s of sections) {
+        if (s.getBoundingClientRect().top <= 120) current = s;
+      }
+      links.forEach(a => a.classList.toggle('active', current && a.getAttribute('href') === '#' + current.id));
+    });
+  </script>
+</body>
+</html>
