@@ -134,6 +134,7 @@ private:
 	QComboBox *comboTallyMode_ = nullptr;
 	QLineEdit *editNdiName_ = nullptr;
 	QPushButton *btnApplyNdiName_ = nullptr;
+	QLineEdit *editLanPin_ = nullptr;
 	ToggleSwitch *swMinimizeToTray_ = nullptr;
 	ToggleSwitch *swAutoReconnect_ = nullptr;
 	ToggleSwitch *swPreviewThumb_ = nullptr;

@@ -103,6 +103,7 @@ int main(int argc, char **argv)
 	engOpt.srt.host = saved.srtHost.toStdString();
 	engOpt.srt.port = static_cast<std::uint16_t>(saved.srtPort);
 	engOpt.srt.latencyMs = saved.srtLatencyMs;
+	engOpt.lanPin = saved.lanPin.toStdString();
 	engOpt.logDir = logsDir.toStdString();
 	engOpt.enableNdi = !parser.isSet(optNoNdi);
 	for (auto it = saved.cameraNdiNames.cbegin();

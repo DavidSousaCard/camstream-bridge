@@ -873,6 +873,29 @@ QWidget *MainWindow::buildSettingsPage()
 	});
 	ndiNameRow->addWidget(btnApplyNdiName_);
 	nl->addLayout(ndiNameRow);
+
+	auto *pinRow = new QHBoxLayout();
+	auto *lblPin = new QLabel("PIN LAN (opcional):", ndiCard);
+	lblPin->setFixedWidth(140);
+	pinRow->addWidget(lblPin);
+
+	editLanPin_ = new QLineEdit(settings_.lanPin, ndiCard);
+	editLanPin_->setMaxLength(8);
+	editLanPin_->setPlaceholderText(
+		"Vazio = sem PIN (igual ao celular quando 'Exigir PIN' estiver ligado)");
+	pinRow->addWidget(editLanPin_, 1);
+
+	auto *btnApplyPin = new QPushButton("Aplicar PIN", ndiCard);
+	btnApplyPin->setProperty("class", "btnPrimary");
+	btnApplyPin->setCursor(Qt::PointingHandCursor);
+	connect(btnApplyPin, &QPushButton::clicked, this, [this] {
+		const QString clean = editLanPin_->text().trimmed();
+		settings_.lanPin = clean;
+		engine_.setLanPin(clean.toStdString());
+		persistSettings();
+	});
+	pinRow->addWidget(btnApplyPin);
+	nl->addLayout(pinRow);
 	layout->addWidget(ndiCard);
 
 	// Card 2: Comportamento do Aplicativo (4 ToggleSwitches)

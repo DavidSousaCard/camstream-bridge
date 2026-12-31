@@ -405,6 +405,10 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	if (!cam.enabled) {
 		badgeType = "off";
 		badgeText = "DESLIGADA";
+	} else if (cam.authRejected) {
+		tallyProp = "program";
+		badgeType = "program";
+		badgeText = "🔒 PIN INCORRETO";
 	} else if (cam.tallyState == camstream::protocol::TallyState::Program) {
 		tallyProp = "program";
 		badgeType = "program";

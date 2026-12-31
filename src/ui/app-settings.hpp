@@ -24,6 +24,8 @@ struct BridgeSettings {
 	QString srtHost = "127.0.0.1";
 	int srtPort = 9000;
 	int srtLatencyMs = 120;
+	// Pareamento LAN opcional (vazio = sem PIN)
+	QString lanPin;
 	// Overrides por camera (chave = deviceId)
 	QMap<QString, QString> cameraNdiNames;
 	QMap<QString, bool> cameraMuted;

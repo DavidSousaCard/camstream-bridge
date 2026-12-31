@@ -63,6 +63,7 @@ struct CameraSnapshot {
 	bool isPrimary = false; // mantido p/ compatibilidade (primeira camera ativa)
 	bool enabled = true;    // liga/desliga individual no cartao
 	bool connected = false;
+	bool authRejected = false;
 	bool streaming = false;
 	bool placeholderOnAir = false;
 	bool ndiAvailable = false;
@@ -132,6 +133,7 @@ struct EngineOptions {
 	bool autoReconnect = true;
 	bool showPreviewThumbnails = true;
 	srt::Config srt;
+	std::string lanPin;
 	std::string logDir;
 	// Overrides persistidos por deviceId (Fase 3 multicamera)
 	std::map<std::string, std::string> cameraNdiNames;
@@ -214,6 +216,7 @@ public:
 	void setAutoReconnect(bool enabled);
 	void setShowPreviewThumbnails(bool enabled);
 	void setSrtConfig(const srt::Config &cfg);
+	void setLanPin(const std::string &pin);
 	void setNdiSourceName(const std::string &name);
 	void selectDeviceById(const std::string &deviceId);
 	void addManualDevice(const std::string &ip, std::uint16_t port);
@@ -268,6 +271,7 @@ private:
 	mutable std::mutex stateMutex_;
 	std::string computerName_;
 	std::string ndiSourceName_ = "CamStream Bridge";
+	std::string lanPin_;
 	std::map<std::string, std::string> customNdiNames_;
 	std::map<std::string, bool> customMuted_;
 	std::deque<std::string> logRing_;

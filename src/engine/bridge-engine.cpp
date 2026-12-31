@@ -121,6 +121,7 @@ struct CameraSession {
 	std::atomic<bool> linkStarted{false};
 	std::atomic<bool> ndiAvailable{false};
 	std::atomic<bool> hadVideoInSession{false};
+	std::atomic<bool> authRejected{false};
 	std::atomic<bool> placeholderOnAir{false};
 	std::atomic<bool> audioMuted{false};
 	std::atomic<long long> lastFrameMs{0};
@@ -262,6 +263,7 @@ void BridgeEngine::start(const EngineOptions &options)
 		ndiSourceName_ = options.ndiSourceName.empty()
 					 ? "CamStream Bridge"
 					 : options.ndiSourceName;
+		lanPin_ = options.lanPin;
 		customNdiNames_ = options.cameraNdiNames;
 		customMuted_ = options.cameraMuted;
 	}
@@ -650,6 +652,7 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 			[this, &sp](const bridge::Nv12Frame &canvas) {
 				sp->videoDisplayed++;
 				sp->stalledVideoTicks.store(0);
+				sp->authRejected.store(false);
 				sp->hadVideoInSession.store(true);
 				sp->placeholderOnAir.store(false);
 				const long long nowMs = nowSteadyMs();
@@ -854,7 +857,18 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		ip = s->ip;
 		port = s->linkPort;
 	}
+	s->linkCb.onAuthRejected = [this, weak](const std::string &reason) {
+		if (auto sp = weak.lock()) {
+			sp->authRejected.store(true);
+			appendLog("[" + sp->displayName() + "] Autenticacao LAN recusada: " + reason);
+		}
+	};
+	{
+		std::lock_guard<std::mutex> slk(stateMutex_);
+		s->linkOpt.hello.pin = lanPin_;
+	}
 	s->hadVideoInSession.store(false);
+	s->authRejected.store(false);
 	s->lastFrameMs.store(0);
 	s->link.setTarget(ip, port, s->id, s->linkCb, s->linkOpt);
 	appendLog("[" + s->displayName() + "] Conectando em " + ip + ":" +
@@ -1090,6 +1104,30 @@ void BridgeEngine::setSrtConfig(const srt::Config &cfg)
 	options_.srt = cfg;
 	if (srt_)
 		srt_->configure(cfg);
+}
+
+void BridgeEngine::setLanPin(const std::string &pin)
+{
+	{
+		std::lock_guard<std::mutex> lock(stateMutex_);
+		lanPin_ = pin;
+	}
+	// Reconecta sessoes ativas para enviar o novo PIN no HELLO
+	std::vector<std::shared_ptr<CameraSession>> copy;
+	{
+		std::lock_guard<std::mutex> lock(sessionsMutex_);
+		copy = sessions_;
+	}
+	for (auto &s : copy) {
+		if (s && s->enabled.load() && s->linkStarted.load()) {
+			s->authRejected.store(false);
+			s->link.disconnect();
+			s->linkStarted.store(false);
+			startSessionPipeline(s);
+		}
+	}
+	appendLog(pin.empty() ? "Seguranca LAN: PIN limpo (sem autenticacao)"
+			      : "Seguranca LAN: PIN atualizado");
 }
 
 void BridgeEngine::setNdiSourceName(const std::string &name)
@@ -1505,6 +1543,7 @@ EngineSnapshot BridgeEngine::snapshot() const
 
 			c.connected = s->link.connected();
 			c.streaming = activeVideoNow;
+			c.authRejected = s->authRejected.load();
 			c.placeholderOnAir = phOnAir;
 			c.fps = activeVideoNow ? s->currentFps.load() : 0;
 			c.estimatedLatencyMs = activeVideoNow ? 225 : -1;
