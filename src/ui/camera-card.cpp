@@ -239,7 +239,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	auto *lensRow = new QHBoxLayout();
 	lensRow->setSpacing(6);
 	auto *lblLens = new QLabel("Lente:", remotePanel_);
-	lblLens->setStyleSheet("color: #9CA3AF; font-size: 12px; border: none;");
+	lblLens->setStyleSheet("color: #8A919E; font-size: 12px; border: none;");
 	lblLens->setFixedWidth(54);
 	lensRow->addWidget(lblLens);
 
@@ -272,7 +272,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	auto *imgRow = new QHBoxLayout();
 	imgRow->setSpacing(6);
 	auto *lblImg = new QLabel("Imagem:", remotePanel_);
-	lblImg->setStyleSheet("color: #9CA3AF; font-size: 12px; border: none;");
+	lblImg->setStyleSheet("color: #8A919E; font-size: 12px; border: none;");
 	lblImg->setFixedWidth(54);
 	imgRow->addWidget(lblImg);
 
@@ -560,7 +560,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 				: "");
 		btnPreview_->setStyleSheet(
 			(isManual && isPrv)
-				? "background-color: #1DB954; color: #050608; border: 1px solid #1DB954; font-weight: 700;"
+				? "background-color: #1DB954; color: #0A0B0D; border: 1px solid #1DB954; font-weight: 700;"
 				: "");
 		btnStandby_->setStyleSheet(
 			(isManual && isStd)
@@ -630,7 +630,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	btnStreamToggle_->setStyleSheet(
 		cam.phoneStreaming
 			? "background-color: #E5352B; color: #FFFFFF; border: none;"
-			: "background-color: #1DB954; color: #050608; border: none; font-weight: 700;");
+			: "background-color: #E89611; color: #0A0B0D; border: none; font-weight: 700;");
 }
 
 } // namespace bridge::ui

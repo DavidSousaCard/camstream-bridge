@@ -429,13 +429,15 @@
           <table>
             <thead><tr><th>Selo</th><th>Significado</th></tr></thead>
             <tbody>
-              <tr><td><strong style="color:var(--green)">● NO AR</strong></td><td>Pelo menos uma câmera transmitindo vídeo e sendo consumida por um switcher/receptor NDI.</td></tr>
-              <tr><td><strong style="color:var(--green)">● VÍDEO PRONTO</strong></td><td>O celular está enviando vídeo ao Bridge, mas o switcher ainda não abriu/selecionou a fonte NDI.</td></tr>
+              <tr><td><strong style="color:var(--red)">● NO AR (PGM)</strong></td><td>Pelo menos uma câmera transmitindo vídeo e sendo consumida no Program pelo switcher/receptor NDI.</td></tr>
+              <tr><td><strong style="color:var(--green)">● PREVIEW (PVW)</strong></td><td>Câmera selecionada exclusivamente em Preview (PVW) no switcher.</td></tr>
+              <tr><td><strong style="color:var(--text)">● VÍDEO PRONTO</strong></td><td>O celular está enviando vídeo ao Bridge, mas o switcher ainda não abriu/selecionou a fonte NDI (usa branco silkscreen para não confundir com Preview).</td></tr>
               <tr><td><strong style="color:var(--accent)">● AGUARDANDO</strong></td><td>Bridge pronto e slate <strong>STANDBY</strong> (âmbar + spinner) no ar; nenhuma transmissão ativa (inclui celular parado intencionalmente).</td></tr>
               <tr><td><strong style="color:var(--red)">● SEM SINAL</strong></td><td>A transmissão caiu durante uma live ativa — o slate <strong>NO SIGNAL</strong> (vermelho + spinner vermelho) entrou no ar automaticamente.</td></tr>
               <tr><td><strong style="color:var(--red)">● NDI AUSENTE</strong></td><td>NDI Runtime não encontrado neste Windows. Instale o NDI Tools e reabra o Bridge.</td></tr>
             </tbody>
           </table>
+          <p style="margin-top:10px; font-size:12.5px; color:var(--text-sec);"><strong>Exceção oficial dos medidores VU:</strong> as barras de áudio mantêm verde (<code>#1DB954</code>) na faixa segura, âmbar (<code>#E89611</code>) próximo ao limite e vermelho (<code>#E5352B</code>) em pico/clip, seguindo a convenção universal de áudio. Na aba <em>Áudio &amp; Saídas</em>, o indicador <em>Transmitindo</em> usa branco silkscreen (<code>#F2F4F7</code>) para reservar o verde estritamente a Preview (PVW) e VU nominal.</p>
         </div>
 
         <div class="grid-2">

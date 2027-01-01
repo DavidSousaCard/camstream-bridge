@@ -63,10 +63,10 @@ QWidget *makeToggleRow(const QString &title, const QString &desc,
 	textCol->setSpacing(2);
 	auto *lblTitle = new QLabel(title, row);
 	lblTitle->setStyleSheet(
-		"font-size: 13.5px; font-weight: 700; color: #F5F7FA;");
+		"font-size: 13.5px; font-weight: 700; color: #F2F4F7;");
 	auto *lblDesc = new QLabel(desc, row);
 	lblDesc->setWordWrap(true);
-	lblDesc->setStyleSheet("font-size: 12px; color: #9BA3B4;");
+	lblDesc->setStyleSheet("font-size: 12px; color: #8A919E;");
 	textCol->addWidget(lblTitle);
 	textCol->addWidget(lblDesc);
 	hl->addLayout(textCol, 1);
@@ -458,7 +458,7 @@ QWidget *MainWindow::buildCamerasPage()
 		"  <span style='color:#E89611; font-weight:700;'>→</span>  "
 		"<span style='background:#07080B; border:1px solid #E89611; padding:2px 8px; color:#E89611; font-weight:700;'>CamStream Bridge</span>"
 		"  <span style='color:#E89611; font-weight:700;'>→</span>  "
-		"<span style='background:#07080B; border:1px solid #1DB954; padding:2px 8px; color:#1DB954;'>Corte / vMix / SMIX / OBS (NDI®)</span>",
+		"<span style='background:#07080B; border:1px solid #2A2F3A; padding:2px 8px; color:#F2F4F7;'>Corte / vMix / SMIX / OBS (NDI®)</span>",
 		empty);
 	lblFlow->setWordWrap(true);
 	lblFlow->setStyleSheet("font-size: 12px;");
@@ -473,7 +473,7 @@ QWidget *MainWindow::buildCamerasPage()
 		empty);
 	lblSteps->setWordWrap(true);
 	lblSteps->setStyleSheet(
-		"color: #9BA3B4; font-size: 13px; line-height: 1.55;");
+		"color: #8A919E; font-size: 13px; line-height: 1.55;");
 	el->addWidget(lblSteps);
 
 	auto *btnRow = new QHBoxLayout();
@@ -488,7 +488,7 @@ QWidget *MainWindow::buildCamerasPage()
 	auto *lblHintWait = new QLabel(
 		"Escutando descoberta automática na rede local (UDP 47810)...",
 		empty);
-	lblHintWait->setStyleSheet("color: #6B7280; font-size: 12px;");
+	lblHintWait->setStyleSheet("color: #636A76; font-size: 12px;");
 	btnRow->addWidget(lblHintWait);
 	btnRow->addStretch(1);
 	el->addLayout(btnRow);
@@ -630,7 +630,7 @@ QWidget *MainWindow::buildAudioNdiPage()
 	auto *lblMid = new QLabel("0 dB", masterCard);
 	auto *lblMax = new QLabel("+30 dB", masterCard);
 	for (auto *l : {lblMin, lblMid, lblMax})
-		l->setStyleSheet("color: #6B7280; font-size: 11px;");
+		l->setStyleSheet("color: #636A76; font-size: 11px;");
 	scaleRow->addWidget(lblMin);
 	scaleRow->addStretch(1);
 	scaleRow->addWidget(lblMid);
@@ -722,7 +722,7 @@ QWidget *MainWindow::buildAudioNdiPage()
 	srtTopRow->addStretch(1);
 
 	auto *lblSrtToggle = new QLabel("Ativar SRT", srtCard);
-	lblSrtToggle->setStyleSheet("font-weight: 700; color: #F5F7FA;");
+	lblSrtToggle->setStyleSheet("font-weight: 700; color: #F2F4F7;");
 	srtTopRow->addWidget(lblSrtToggle);
 	swSrtEnabled_ = new ToggleSwitch(srtCard);
 	swSrtEnabled_->setChecked(settings_.srtEnabled);
@@ -776,7 +776,7 @@ QWidget *MainWindow::buildAudioNdiPage()
 	auto *srtUrlRow = new QHBoxLayout();
 	srtUrlRow->setSpacing(10);
 	auto *lblUrl = new QLabel("URL SRT:", srtCard);
-	lblUrl->setStyleSheet("color: #9BA3B4; font-weight: 700;");
+	lblUrl->setStyleSheet("color: #8A919E; font-weight: 700;");
 	srtUrlRow->addWidget(lblUrl);
 
 	srt::Config initSrtCfg;
@@ -1226,10 +1226,13 @@ QWidget *MainWindow::buildGuidePage()
 	ll->addWidget(lblLeftTitle);
 
 	auto *lblLeftBody = new QLabel(
-		"• <b style='color:#1DB954;'>● NO AR:</b> câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
-		"• <b style='color:#1DB954;'>● VÍDEO PRONTO:</b> celular enviando vídeo; falta abrir a fonte NDI no switcher.<br/>"
-		"• <b style='color:#E89611;'>● AGUARDANDO:</b> Bridge pronto, esperando a transmissão do celular.<br/>"
-		"• <b style='color:#E5352B;'>● SEM SINAL:</b> transmissão caiu — placeholder animado entrou no ar.<br/><br/>"
+		"• <b style='color:#E5352B;'>● NO AR (PGM):</b> câmera transmitindo vídeo e sendo recebida no Program do switcher.<br/>"
+		"• <b style='color:#1DB954;'>● PREVIEW (PVW):</b> câmera selecionada em Preview no switcher.<br/>"
+		"• <b style='color:#F2F4F7;'>● VÍDEO PRONTO:</b> celular enviando vídeo; falta abrir a fonte NDI no switcher.<br/>"
+		"• <b style='color:#E89611;'>● AGUARDANDO:</b> Bridge pronto (placeholder no ar), nenhuma transmissão ativa.<br/>"
+		"• <b style='color:#E5352B;'>● SEM SINAL:</b> queda durante transmissão ativa — placeholder vermelho no ar.<br/>"
+		"• <b>Aba Áudio &amp; Saídas:</b> \"Transmitindo\" (canais e SRT) usa branco silkscreen para não confundir com Preview (verde).<br/>"
+		"• <b>Medidores VU (exceção oficial):</b> barras de nível de áudio permanecem verdes na faixa segura, âmbar perto do topo e vermelhas em pico/clip.<br/><br/>"
 		"• <b>Corte / vMix / SMIX:</b> recebem vídeo + áudio via NDI com <b>Tally automático por câmera</b> (porta 8088).<br/>"
 		"• <b>OBS Studio:</b> para usar só o OBS, prefira o plugin <b>CamStream Link</b> (~150 ms) e desligue a câmera no Bridge.<br/>"
 		"• <b>Zoom / Teams / Meet / Discord:</b> use o <b>NDI Webcam</b> (do pacote NDI Tools) e selecione a fonte do Bridge.",
@@ -1488,7 +1491,7 @@ void MainWindow::refreshUi()
 				QString("● TRANSMITINDO (%1 pcts)")
 					.arg(st.videoPackets));
 			lblSrtStatus_->setStyleSheet(
-				"color: #1DB954; border-color: #1DB954; background-color: #0A1910;");
+				"color: #F2F4F7; border-color: #E89611; background-color: #161921; font-weight: 700;");
 			break;
 		case srt::State::Error:
 			lblSrtStatus_->setText("● ERRO SRT");
@@ -1507,40 +1510,67 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 		snap.activeCameraCount > 1
 			? QString("  •  %1 CÂM").arg(snap.activeCameraCount)
 			: QString();
+
+	bool anyPgmStreaming = false;
+	bool anyPvwStreaming = false;
+	for (const auto &c : snap.cameras) {
+		if (!c.enabled || !c.streaming)
+			continue;
+		if (c.tallyState == camstream::protocol::TallyState::Program)
+			anyPgmStreaming = true;
+		else if (c.tallyState ==
+			 camstream::protocol::TallyState::Preview)
+			anyPvwStreaming = true;
+	}
+
 	QString statusProp = "aguardando";
-	switch (snap.overallStatus) {
-	case OverallStatus::OnAir:
+	if (anyPgmStreaming) {
 		lblGlobalStatus_->setText("● NO AR" + camSuffix);
 		lblGlobalStatus_->setToolTip(
-			"Câmera transmitindo e sendo recebida pelo switcher.");
+			"Câmera transmitindo e no Program (PGM) do switcher.");
 		statusProp = "no-ar";
-		break;
-	case OverallStatus::NoSignal:
-		lblGlobalStatus_->setText("● SEM SINAL" + camSuffix);
+	} else if (anyPvwStreaming) {
+		lblGlobalStatus_->setText("● PREVIEW" + camSuffix);
 		lblGlobalStatus_->setToolTip(
-			"Transmissão interrompida — placeholder animado no ar.");
-		statusProp = "sem-sinal";
-		break;
-	case OverallStatus::Waiting:
-	default:
-		if (snap.hasActiveVideo && snap.ndiAvailable) {
-			lblGlobalStatus_->setText("● VÍDEO PRONTO" + camSuffix);
+			"Câmera selecionada em Preview (PVW) no switcher.");
+		statusProp = "preview";
+	} else {
+		switch (snap.overallStatus) {
+		case OverallStatus::OnAir:
+			lblGlobalStatus_->setText("● NO AR" + camSuffix);
 			lblGlobalStatus_->setToolTip(
-				"Celular transmitindo vídeo para o Bridge. Conecte a fonte NDI no Corte/vMix/OBS.");
-			statusProp = "video-pronto";
-		} else {
-			lblGlobalStatus_->setText(
-				(snap.ndiAvailable ? QString("● AGUARDANDO")
-						   : QString("● NDI AUSENTE")) +
-				camSuffix);
+				"Câmera transmitindo e sendo recebida pelo switcher.");
+			statusProp = "no-ar";
+			break;
+		case OverallStatus::NoSignal:
+			lblGlobalStatus_->setText("● SEM SINAL" + camSuffix);
 			lblGlobalStatus_->setToolTip(
-				snap.ndiAvailable
-					? "Aguardando transmissão do celular."
-					: "NDI Runtime não encontrado no Windows.");
-			statusProp = snap.ndiAvailable ? "aguardando"
-						       : "sem-sinal";
+				"Queda durante transmissão ativa — placeholder vermelho no ar.");
+			statusProp = "sem-sinal";
+			break;
+		case OverallStatus::Waiting:
+		default:
+			if (snap.hasActiveVideo && snap.ndiAvailable) {
+				lblGlobalStatus_->setText("● VÍDEO PRONTO" +
+							  camSuffix);
+				lblGlobalStatus_->setToolTip(
+					"Celular transmitindo vídeo para o Bridge. Falta abrir a fonte NDI no switcher.");
+				statusProp = "video-pronto";
+			} else {
+				lblGlobalStatus_->setText(
+					(snap.ndiAvailable
+						 ? QString("● AGUARDANDO")
+						 : QString("● NDI AUSENTE")) +
+					camSuffix);
+				lblGlobalStatus_->setToolTip(
+					snap.ndiAvailable
+						? "Bridge pronto, placeholder no ar — aguardando transmissão do celular."
+						: "NDI Runtime não encontrado no Windows.");
+				statusProp = snap.ndiAvailable ? "aguardando"
+							       : "sem-sinal";
+			}
+			break;
 		}
-		break;
 	}
 	if (statusProp != lastStatusProp_) {
 		lastStatusProp_ = statusProp;
@@ -1626,6 +1656,7 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		       QString::fromStdString(c.name) + "|" +
 		       QString::fromStdString(c.ndiSourceName) + "|" +
 		       QString::number(c.ndiConnections) + "|" +
+		       QString::number(static_cast<int>(c.tallyState)) + "|" +
 		       (c.audioMuted ? "1" : "0") + "|" +
 		       (c.streaming ? "1" : "0") + ";";
 	}
@@ -1678,7 +1709,7 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		auto *lblA = new QLabel(
 			QString("<b>%1</b><br/><span style='color:%2; font-size:11px;'>%3</span>")
 				.arg(camName,
-				     c.streaming ? "#1DB954" : "#8A919E",
+				     c.streaming ? "#F2F4F7" : "#8A919E",
 				     c.streaming ? "● Transmitindo"
 						 : "○ Em espera"),
 			rowA);
@@ -1693,7 +1724,7 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		lblDb->setFixedWidth(48);
 		lblDb->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 		lblDb->setStyleSheet(
-			"border: none; background: transparent; color: #9BA3B4; font-size: 11.5px; font-weight: 700;");
+			"border: none; background: transparent; color: #8A919E; font-size: 11.5px; font-weight: 700;");
 		al->addWidget(lblDb);
 		audioChannelRows_[c.id] = AudioChannelRow{vu, lblDb};
 
@@ -1731,18 +1762,28 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 					   ? "1 programa recebendo"
 					   : QString("%1 programas recebendo")
 						     .arg(c.ndiConnections));
-		const QString stateColor =
-			(c.streaming && c.ndiConnections > 0)
-				? "#1DB954"
-				: (c.streaming ? "#1DB954" : "#E89611");
-		const QString stateText =
-			(c.streaming && c.ndiConnections > 0)
-				? "● NO AR"
-				: (c.streaming ? "● VÍDEO PRONTO"
-					       : "● AGUARDANDO");
+		QString stateColor = "#E89611";
+		QString stateText = "● AGUARDANDO";
+		if (c.streaming) {
+			if (c.tallyState ==
+			    camstream::protocol::TallyState::Program) {
+				stateColor = "#E5352B";
+				stateText = "● NO AR (PGM)";
+			} else if (c.tallyState ==
+				   camstream::protocol::TallyState::Preview) {
+				stateColor = "#1DB954";
+				stateText = "● PREVIEW (PVW)";
+			} else if (c.ndiConnections > 0) {
+				stateColor = "#E5352B";
+				stateText = "● NO AR";
+			} else {
+				stateColor = "#F2F4F7";
+				stateText = "● VÍDEO PRONTO";
+			}
+		}
 		auto *lblN = new QLabel(
 			QString("<b>%1</b><br/><span style='color:%2; font-size:11px; font-weight:700;'>%3</span>"
-				"  <span style='color:#9BA3B4; font-size:11.5px;'>• %4</span>")
+				"  <span style='color:#8A919E; font-size:11.5px;'>• %4</span>")
 				.arg(fullNdi, stateColor, stateText, connText),
 			rowN);
 		lblN->setStyleSheet("border: none; background: transparent;");
@@ -1794,10 +1835,31 @@ void MainWindow::updateTrayState(const EngineSnapshot &snap)
 {
 	if (!trayIcon_)
 		return;
+	bool anyPgmStreaming = false;
+	bool anyPvwStreaming = false;
+	for (const auto &c : snap.cameras) {
+		if (!c.enabled || !c.streaming)
+			continue;
+		if (c.tallyState == camstream::protocol::TallyState::Program)
+			anyPgmStreaming = true;
+		else if (c.tallyState ==
+			 camstream::protocol::TallyState::Preview)
+			anyPvwStreaming = true;
+	}
+
 	TrayIndicator ind = TrayIndicator::Gray;
 	QString tip = "CamStream Bridge — Aguardando celular";
-	if (snap.overallStatus == OverallStatus::OnAir) {
+	if (anyPgmStreaming) {
+		ind = TrayIndicator::Red;
+		tip = snap.activeCameraCount > 1
+			      ? QString("CamStream Bridge — NO AR (%1 câmeras)")
+					.arg(snap.activeCameraCount)
+			      : QString("CamStream Bridge — NO AR (PGM)");
+	} else if (anyPvwStreaming) {
 		ind = TrayIndicator::Green;
+		tip = "CamStream Bridge — PREVIEW (PVW)";
+	} else if (snap.overallStatus == OverallStatus::OnAir) {
+		ind = TrayIndicator::Red;
 		tip = snap.activeCameraCount > 1
 			      ? QString("CamStream Bridge — NO AR (%1 câmeras)")
 					.arg(snap.activeCameraCount)
@@ -1805,9 +1867,15 @@ void MainWindow::updateTrayState(const EngineSnapshot &snap)
 	} else if (snap.overallStatus == OverallStatus::NoSignal) {
 		ind = TrayIndicator::Red;
 		tip = "CamStream Bridge — SEM SINAL (placeholder no ar)";
+	} else if (snap.hasActiveVideo && snap.ndiAvailable) {
+		ind = TrayIndicator::White;
+		tip = "CamStream Bridge — VÍDEO PRONTO (aguardando switcher)";
 	} else if (snap.ndiAvailable) {
 		ind = TrayIndicator::Amber;
 		tip = "CamStream Bridge — Aguardando transmissão";
+	} else {
+		ind = TrayIndicator::Red;
+		tip = "CamStream Bridge — NDI Runtime ausente";
 	}
 
 	if (ind != lastTrayIndicator_) {

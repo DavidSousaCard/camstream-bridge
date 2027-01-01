@@ -45,9 +45,10 @@ inline constexpr const char *kStandbyBg = "#222630";
 
 enum class TrayIndicator {
 	Gray,  // aguardando sem camera
-	Amber, // aguardando / fonte pronta
-	Green, // no ar
-	Red,   // sem sinal / alerta
+	Amber, // aguardando transmissao
+	White, // video pronto (aguardando switcher)
+	Green, // preview (PVW)
+	Red,   // no ar (PGM) / sem sinal / alerta critico
 };
 
 inline void setDynamicProperty(QWidget *widget, const char *name,
@@ -206,6 +207,9 @@ inline QIcon makeAppIcon(TrayIndicator indicator = TrayIndicator::Amber)
 	case TrayIndicator::Green:
 		dotColor = QColor(color::kPreviewText);
 		break;
+	case TrayIndicator::White:
+		dotColor = QColor(color::kTextPrimary);
+		break;
 	case TrayIndicator::Amber:
 		dotColor = QColor(color::kAccent);
 		break;
@@ -333,14 +337,19 @@ QLabel#statusPillGlobal {
     border-radius: 2px;
 }
 QLabel#statusPillGlobal[status="no-ar"] {
+    background-color: #1A0C0C;
+    border: 1px solid #E5352B;
+    color: #E5352B;
+}
+QLabel#statusPillGlobal[status="preview"] {
     background-color: #0A1910;
     border: 1px solid #1DB954;
     color: #1DB954;
 }
 QLabel#statusPillGlobal[status="video-pronto"] {
-    background-color: #0A1910;
-    border: 1px solid #1DB954;
-    color: #1DB954;
+    background-color: #161921;
+    border: 1px solid #2A2F3A;
+    color: #F2F4F7;
 }
 QLabel#statusPillGlobal[status="aguardando"] {
     background-color: #1F1608;
@@ -404,7 +413,7 @@ QLabel[class="tallyChip"][type="program"], QLabel[class="statusBadge"][type="pro
 }
 QLabel[class="tallyChip"][type="preview"], QLabel[class="statusBadge"][type="preview"] {
     background-color: #1DB954;
-    color: #050608;
+    color: #0A0B0D;
 }
 QLabel[class="tallyChip"][type="standby"], QLabel[class="statusBadge"][type="standby"] {
     background-color: #222630;
