@@ -20,14 +20,14 @@ namespace bridge::ui {
 
 CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 {
-	setProperty("class", "glassCard");
+	setProperty("class", "deckCard");
 	setProperty("tally", "standby");
 
 	auto *root = new QVBoxLayout(this);
-	root->setContentsMargins(16, 14, 16, 14);
-	root->setSpacing(10);
+	root->setContentsMargins(14, 12, 14, 12);
+	root->setSpacing(9);
 
-	// Bloco superior: miniatura 16:9 a esquerda + cabecalho/telemetria a direita
+	// Bloco superior: miniatura 16:9 limpa a esquerda + cabecalho/telemetria a direita
 	auto *headerGrid = new QHBoxLayout();
 	headerGrid->setSpacing(14);
 
@@ -35,31 +35,31 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblThumb_->setFixedSize(168, 94);
 	lblThumb_->setAlignment(Qt::AlignCenter);
 	lblThumb_->setStyleSheet(
-		"background-color: #07090D; border: 1px solid rgba(255,255,255,0.10); "
-		"border-radius: 8px; color: #6B7280; font-size: 11px;");
+		"background-color: #07080B; border: 1px solid #222630; "
+		"border-radius: 2px; color: #636A76; font-size: 11px;");
 	headerGrid->addWidget(lblThumb_, 0, Qt::AlignTop);
 
 	auto *infoCol = new QVBoxLayout();
-	infoCol->setSpacing(8);
+	infoCol->setSpacing(7);
 
-	// Linha 1: Selo Tally + Nome + Renomear + Placeholder
+	// Linha 1: Chip Tally solido + Nome + Renomear + Placeholder
 	auto *topRow = new QHBoxLayout();
 	topRow->setSpacing(8);
 
-	lblTallyBadge_ = new QLabel("AGUARDANDO", this);
-	lblTallyBadge_->setProperty("class", "statusBadge");
+	lblTallyBadge_ = new QLabel("STBY", this);
+	lblTallyBadge_->setProperty("class", "tallyChip");
 	lblTallyBadge_->setProperty("type", "standby");
 	topRow->addWidget(lblTallyBadge_);
 
 	lblName_ = new QLabel("Câmera", this);
 	lblName_->setStyleSheet(
-		"font-size: 16px; font-weight: 800; color: #FFFFFF;");
+		"font-size: 15px; font-weight: 700; color: #F2F4F7;");
 	topRow->addWidget(lblName_);
 
 	btnRename_ = new QPushButton("Renomear", this);
 	btnRename_->setProperty("class", "btnSecondary");
 	btnRename_->setCursor(Qt::PointingHandCursor);
-	btnRename_->setStyleSheet("padding: 3px 10px; font-size: 11px;");
+	btnRename_->setStyleSheet("padding: 3px 9px; font-size: 11px;");
 	btnRename_->setToolTip("Alterar o nome da fonte NDI desta câmera");
 	connect(btnRename_, &QPushButton::clicked, this,
 		&CameraCard::promptRenameNdi);
@@ -67,7 +67,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	topRow->addStretch(1);
 
 	lblPlaceholderBadge_ = new QLabel("PLACEHOLDER NO AR", this);
-	lblPlaceholderBadge_->setProperty("class", "statusBadge");
+	lblPlaceholderBadge_->setProperty("class", "tallyChip");
 	lblPlaceholderBadge_->setProperty("type", "standby");
 	lblPlaceholderBadge_->setVisible(false);
 	topRow->addWidget(lblPlaceholderBadge_);
@@ -132,10 +132,10 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	lblNdiName_ = new QLabel("—", this);
 	lblNdiName_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	lblNdiName_->setStyleSheet(
-		"background-color: #090B10; border: 1px solid rgba(255,255,255,0.09); "
-		"border-radius: 6px; padding: 4px 10px; "
-		"font-family: \"JetBrains Mono\", Consolas, monospace; font-size: 12px; "
-		"color: #E5E7EB;");
+		"background-color: #07080B; border: 1px solid #222630; "
+		"border-radius: 2px; padding: 4px 10px; "
+		"font-family: \"IBM Plex Mono\", \"JetBrains Mono\", Consolas, monospace; font-size: 11.5px; "
+		"color: #F2F4F7;");
 	ndiRow->addWidget(lblNdiName_, 1);
 
 	btnCopyNdi_ = new QPushButton("Copiar", this);
@@ -148,15 +148,15 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 
 	// Linha 5: Botoes de Tally + status + Controle Remoto + Desligar/Ligar
 	auto *tallyRow = new QHBoxLayout();
-	tallyRow->setSpacing(8);
+	tallyRow->setSpacing(6);
 
 	auto *lblTallyTitle = new QLabel("Tally:", this);
 	lblTallyTitle->setObjectName("MutedLabel");
 	tallyRow->addWidget(lblTallyTitle);
 
-	btnProgram_ = new QPushButton("Program", this);
-	btnPreview_ = new QPushButton("Preview", this);
-	btnStandby_ = new QPushButton("Standby", this);
+	btnProgram_ = new QPushButton("PGM", this);
+	btnPreview_ = new QPushButton("PVW", this);
+	btnStandby_ = new QPushButton("STBY", this);
 	for (auto *btn : {btnProgram_, btnPreview_, btnStandby_})
 		btn->setCursor(Qt::PointingHandCursor);
 
@@ -214,8 +214,8 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 	// Linha 6 (retratil): Painel de Controle Remoto (MSG_CONFIG 0x32)
 	remotePanel_ = new QFrame(this);
 	remotePanel_->setStyleSheet(
-		"QFrame { background-color: #090B10; "
-		"border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; }");
+		"QFrame { background-color: #07080B; "
+		"border: 1px solid #222630; border-radius: 2px; }");
 	auto *rl = new QVBoxLayout(remotePanel_);
 	rl->setContentsMargins(12, 10, 12, 10);
 	rl->setSpacing(8);
@@ -224,7 +224,7 @@ CameraCard::CameraCard(QWidget *parent) : QFrame(parent)
 		"Ative \"Controle remoto\" no CamStream Pro do celular para liberar.",
 		remotePanel_);
 	lblRemoteStatus_->setStyleSheet(
-		"color: #F59E0B; font-size: 12px; border: none;");
+		"color: #E89611; font-size: 12px; border: none;");
 	lblRemoteStatus_->setWordWrap(true);
 	rl->addWidget(lblRemoteStatus_);
 
@@ -398,27 +398,27 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 		}
 	}
 
-	// Borda dinamica Tally no cartao + badge
+	// Borda dinamica Tally (faixa topo 3px) + chip solido PGM/PVW/STBY
 	QString tallyProp = "standby";
 	QString badgeType = "standby";
-	QString badgeText = "AGUARDANDO";
+	QString badgeText = "STBY";
 	if (!cam.enabled) {
 		badgeType = "off";
-		badgeText = "DESLIGADA";
+		badgeText = "OFF";
 	} else if (cam.authRejected) {
 		tallyProp = "program";
 		badgeType = "program";
-		badgeText = "🔒 PIN INCORRETO";
+		badgeText = "PIN INVÁLIDO";
 	} else if (cam.tallyState == camstream::protocol::TallyState::Program) {
 		tallyProp = "program";
 		badgeType = "program";
-		badgeText = "● PROGRAM";
+		badgeText = "PGM";
 	} else if (cam.tallyState == camstream::protocol::TallyState::Preview) {
 		tallyProp = "preview";
 		badgeType = "preview";
-		badgeText = "● PREVIEW";
+		badgeText = "PVW";
 	} else {
-		badgeText = cam.streaming ? "STANDBY" : "AGUARDANDO";
+		badgeText = "STBY";
 	}
 
 	if (tallyProp != lastTallyProp_) {
@@ -511,7 +511,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	btnMuteCam_->setText(cam.cameraMuted ? "Mutado" : "Mudo");
 	btnMuteCam_->setStyleSheet(
 		cam.cameraMuted
-			? "background-color: #FF3B30; color: #FFFFFF; border: none; padding: 4px 10px;"
+			? "background-color: #E5352B; color: #FFFFFF; border: none; padding: 4px 10px;"
 			: "padding: 4px 10px;");
 	if (!showAudio) {
 		audioMeter_->setLevelDb(-60.0f, true);
@@ -534,23 +534,18 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 	btnTogglePower_->setStyleSheet(
 		cam.enabled
 			? ""
-			: "background-color: #F59E0B; color: #090B0F; border: none; font-weight: 700;");
+			: "background-color: #E89611; color: #0A0B0D; border: none; font-weight: 700;");
 
-	// Botoes de Tally manual vs switcher no comando
+	// Botoes de Tally manual habilitados apenas no modo Manual
 	btnProgram_->setVisible(cam.enabled);
 	btnPreview_->setVisible(cam.enabled);
 	btnStandby_->setVisible(cam.enabled);
 
 	if (cam.enabled) {
-		const bool lockedBySwitcher =
-			(tallyMode == TallyMode::Auto &&
-			 cam.switcherControllingTally);
-		const bool disabled =
-			lockedBySwitcher || (tallyMode == TallyMode::Off);
-
-		btnProgram_->setEnabled(!disabled);
-		btnPreview_->setEnabled(!disabled);
-		btnStandby_->setEnabled(!disabled);
+		const bool isManual = (tallyMode == TallyMode::Manual);
+		btnProgram_->setEnabled(isManual);
+		btnPreview_->setEnabled(isManual);
+		btnStandby_->setEnabled(isManual);
 
 		const bool isPgm = cam.tallyState ==
 				   camstream::protocol::TallyState::Program;
@@ -560,27 +555,29 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 				   camstream::protocol::TallyState::Standby;
 
 		btnProgram_->setStyleSheet(
-			isPgm ? "background-color: #FF3B30; color: #FFFFFF; border: none;"
-			      : "");
+			(isManual && isPgm)
+				? "background-color: #E5352B; color: #FFFFFF; border: 1px solid #E5352B; font-weight: 700;"
+				: "");
 		btnPreview_->setStyleSheet(
-			isPrv ? "background-color: #22C55E; color: #090B0F; border: none; font-weight: 700;"
-			      : "");
+			(isManual && isPrv)
+				? "background-color: #1DB954; color: #050608; border: 1px solid #1DB954; font-weight: 700;"
+				: "");
 		btnStandby_->setStyleSheet(
-			isStd ? "border: 1px solid #F59E0B; color: #F59E0B;" : "");
+			(isManual && isStd)
+				? "background-color: #222630; border: 1px solid #3A4150; color: #F2F4F7; font-weight: 700;"
+				: "");
 
 		if (tallyMode == TallyMode::Off) {
 			lblTallyHint_->setText("Tally desligado nas Configurações.");
-		} else if (lockedBySwitcher) {
-			const char *who =
-				cam.tallySource == TallySource::CorteApi
-					? "Switcher (Corte/vMix/SMIX) no comando"
-					: "Switcher NDI no comando";
-			lblTallyHint_->setText(who);
 		} else if (tallyMode == TallyMode::Auto) {
 			lblTallyHint_->setText(
-				"Automático aguardando switcher (manual liberado)");
+				cam.switcherControllingTally
+					? (cam.tallySource == TallySource::CorteApi
+						   ? "Auto: Corte/vMix/SMIX comandando"
+						   : "Auto: switcher NDI comandando")
+					: "Auto: aguardando switcher");
 		} else {
-			lblTallyHint_->setText("Controle manual ativo");
+			lblTallyHint_->setText("Modo Manual ativo");
 		}
 	} else {
 		lblTallyHint_->setText(
@@ -611,7 +608,7 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 
 	const QString lensLower = QString::fromStdString(cam.lens).toLower();
 	const char *activeLensCss =
-		"background-color: #F59E0B; color: #090B0F; border: none; font-weight: 700;";
+		"background-color: #E89611; color: #0A0B0D; border: none; font-weight: 700;";
 	btnLens06_->setStyleSheet(lensLower.contains("0.6") ? activeLensCss
 							    : "");
 	btnLens1_->setStyleSheet(lensLower == "1x" ? activeLensCss : "");
@@ -625,15 +622,15 @@ void CameraCard::updateFromSnapshot(const CameraSnapshot &cam,
 						 : "Blackout OLED");
 	btnBlackout_->setStyleSheet(
 		cam.blackoutActive
-			? "background-color: rgba(245,158,11,0.18); color: #F59E0B; border: 1px solid #F59E0B;"
+			? "background-color: #1F1608; color: #E89611; border: 1px solid #E89611;"
 			: "");
 
 	btnStreamToggle_->setText(cam.phoneStreaming ? "Parar Stream"
 						     : "Iniciar Stream");
 	btnStreamToggle_->setStyleSheet(
 		cam.phoneStreaming
-			? "background-color: #FF3B30; color: #FFFFFF; border: none;"
-			: "background-color: #22C55E; color: #090B0F; border: none; font-weight: 700;");
+			? "background-color: #E5352B; color: #FFFFFF; border: none;"
+			: "background-color: #1DB954; color: #050608; border: none; font-weight: 700;");
 }
 
 } // namespace bridge::ui

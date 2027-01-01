@@ -42,19 +42,11 @@ namespace bridge::ui {
 
 namespace {
 
-void repolish(QWidget *w)
-{
-	if (!w)
-		return;
-	w->style()->unpolish(w);
-	w->style()->polish(w);
-}
-
 QFrame *makeDivider(QWidget *parent)
 {
 	auto *line = new QFrame(parent);
 	line->setFixedHeight(1);
-	line->setStyleSheet("background-color: rgba(255, 255, 255, 0.08);");
+	line->setStyleSheet("background-color: #20242D;");
 	return line;
 }
 
@@ -144,13 +136,7 @@ MainWindow::MainWindow(BridgeEngine &engine,
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
 
-	// Faixa espectral superior (3 px)
-	auto *spectral = new QFrame(central);
-	spectral->setObjectName("spectralStrip");
-	spectral->setFixedHeight(3);
-	root->addWidget(spectral);
-
-	// Corpo principal: Sidebar esquerda + Area de conteudo direita
+	// Corpo principal: Sidebar esquerda + Area de conteudo direita (sem faixa RGB)
 	auto *body = new QHBoxLayout();
 	body->setContentsMargins(0, 0, 0, 0);
 	body->setSpacing(0);
@@ -239,85 +225,98 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 {
 	auto *sidebar = new QFrame(parent);
 	sidebar->setObjectName("sidebar");
-	sidebar->setFixedWidth(234);
+	sidebar->setFixedWidth(228);
 
 	auto *sl = new QVBoxLayout(sidebar);
-	sl->setContentsMargins(16, 18, 16, 16);
-	sl->setSpacing(10);
+	sl->setContentsMargins(0, 16, 0, 14);
+	sl->setSpacing(2);
 
-	// Logo + nome
-	auto *brandRow = new QHBoxLayout();
-	brandRow->setSpacing(12);
-	auto *lblIcon = new QLabel(sidebar);
-	lblIcon->setPixmap(makeBaseAppPixmap(54));
-	lblIcon->setFixedSize(54, 54);
+	// Marca pura Optical C-Gate Bridge (sem squircle; nitida em qualquer DPI)
+	auto *brandWrap = new QWidget(sidebar);
+	auto *brandRow = new QHBoxLayout(brandWrap);
+	brandRow->setContentsMargins(16, 2, 16, 12);
+	brandRow->setSpacing(11);
+	auto *lblIcon = new QLabel(brandWrap);
+	lblIcon->setPixmap(makeBrandMarkPixmap(36, devicePixelRatioF()));
+	lblIcon->setFixedSize(36, 36);
 	brandRow->addWidget(lblIcon, 0, Qt::AlignVCenter);
 
 	auto *brandText = new QVBoxLayout();
 	brandText->setSpacing(0);
-	auto *lblBrand1 = new QLabel("CAMSTREAM", sidebar);
+	auto *lblBrand1 = new QLabel("CAMSTREAM", brandWrap);
 	lblBrand1->setObjectName("brandTitle");
-	auto *lblBrand2 = new QLabel("BRIDGE", sidebar);
+	auto *lblBrand2 = new QLabel("BRIDGE", brandWrap);
 	lblBrand2->setObjectName("brandBridge");
-	auto *lblSub = new QLabel("NDI® CAMERA RECEIVER", sidebar);
+	auto *lblSub = new QLabel("NDI® · SRT · TALLY", brandWrap);
 	lblSub->setObjectName("brandSubtitle");
 	brandText->addWidget(lblBrand1);
 	brandText->addWidget(lblBrand2);
 	brandText->addWidget(lblSub);
 	brandRow->addLayout(brandText, 1);
-	sl->addLayout(brandRow);
+	sl->addWidget(brandWrap);
 
-	sl->addSpacing(6);
 	sl->addWidget(makeDivider(sidebar));
-	sl->addSpacing(4);
 
-	// 5 itens de navegacao
+	// Navegacao em 2 grupos (ROUTING / SYSTEM) com barra ativa esquerda 3px #E89611
 	navGroup_ = new QButtonGroup(this);
 	navGroup_->setExclusive(true);
 
-	const QStringList navLabels = {
-		"  Câmeras",
-		"  Áudio & Saídas",
-		"  Configurações",
-		"  Logs de Sistema",
-		"  Guia rápido",
+	auto addSectionHeader = [&](const QString &text) {
+		auto *lbl = new QLabel(text, sidebar);
+		lbl->setObjectName("navSectionLabel");
+		sl->addWidget(lbl);
 	};
-	for (int i = 0; i < navLabels.size(); ++i) {
-		auto *btn = new QPushButton(navLabels[i], sidebar);
+	auto addNavBtn = [&](int idx, const QString &label) {
+		auto *btn = new QPushButton(label, sidebar);
 		btn->setProperty("class", "navButton");
 		btn->setCheckable(true);
 		btn->setCursor(Qt::PointingHandCursor);
-		if (i == 0)
+		if (idx == 0)
 			btn->setChecked(true);
-		navGroup_->addButton(btn, i);
+		navGroup_->addButton(btn, idx);
 		sl->addWidget(btn);
-	}
+	};
+
+	addSectionHeader("ROUTING");
+	addNavBtn(0, "Câmeras");
+	addNavBtn(1, "Áudio & Saídas");
+
+	addSectionHeader("SYSTEM");
+	addNavBtn(2, "Configurações");
+	addNavBtn(3, "Logs de Sistema");
+	addNavBtn(4, "Guia rápido");
+
 	connect(navGroup_, &QButtonGroup::idClicked, this,
 		&MainWindow::switchPage);
 
 	sl->addStretch(1);
 	sl->addWidget(makeDivider(sidebar));
-	sl->addSpacing(4);
+
+	auto *footWrap = new QWidget(sidebar);
+	auto *fl = new QVBoxLayout(footWrap);
+	fl->setContentsMargins(14, 10, 14, 0);
+	fl->setSpacing(6);
 
 	auto *lblVer = new QLabel(
-		QString("CamStream Bridge v%1").arg(kAppVersion), sidebar);
+		QString("CamStream Bridge v%1").arg(kAppVersion), footWrap);
 	lblVer->setObjectName("MutedLabel");
 	lblVer->setAlignment(Qt::AlignCenter);
-	sl->addWidget(lblVer);
+	fl->addWidget(lblVer);
 
-	auto *btnDiag = new QPushButton("Exportar diagnóstico", sidebar);
+	auto *btnDiag = new QPushButton("Exportar diagnóstico", footWrap);
 	btnDiag->setProperty("class", "btnSecondary");
 	btnDiag->setCursor(Qt::PointingHandCursor);
 	connect(btnDiag, &QPushButton::clicked, this,
 		&MainWindow::exportDiagnostics);
-	sl->addWidget(btnDiag);
+	fl->addWidget(btnDiag);
 
-	auto *btnAbout = new QPushButton("Sobre / licenças", sidebar);
+	auto *btnAbout = new QPushButton("Sobre / licenças", footWrap);
 	btnAbout->setObjectName("LinkButton");
 	btnAbout->setCursor(Qt::PointingHandCursor);
 	connect(btnAbout, &QPushButton::clicked, this,
 		&MainWindow::showAboutDialog);
-	sl->addWidget(btnAbout);
+	fl->addWidget(btnAbout);
+	sl->addWidget(footWrap);
 
 	return sidebar;
 }
@@ -326,11 +325,8 @@ QWidget *MainWindow::buildHeader(QWidget *parent)
 {
 	auto *header = new QFrame(parent);
 	header->setObjectName("topHeaderBar");
-	header->setStyleSheet(
-		"QFrame#topHeaderBar { background-color: transparent; "
-		"border-bottom: 1px solid rgba(255, 255, 255, 0.08); }");
 	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(24, 16, 24, 14);
+	hl->setContentsMargins(20, 12, 20, 12);
 	hl->setSpacing(12);
 
 	auto *titleCol = new QVBoxLayout();
@@ -437,16 +433,16 @@ QWidget *MainWindow::buildCamerasPage()
 
 	// Estado vazio
 	auto *empty = new QFrame(body);
-	empty->setProperty("class", "glassCard");
+	empty->setProperty("class", "deckCard");
 	auto *el = new QVBoxLayout(empty);
-	el->setContentsMargins(24, 22, 24, 22);
-	el->setSpacing(14);
+	el->setContentsMargins(22, 20, 22, 20);
+	el->setSpacing(12);
 
 	auto *heroRow = new QHBoxLayout();
-	heroRow->setSpacing(16);
+	heroRow->setSpacing(14);
 	auto *lblHeroIcon = new QLabel(empty);
-	lblHeroIcon->setPixmap(makeBaseAppPixmap(52));
-	lblHeroIcon->setFixedSize(52, 52);
+	lblHeroIcon->setPixmap(makeBrandMarkPixmap(44, devicePixelRatioF()));
+	lblHeroIcon->setFixedSize(44, 44);
 	heroRow->addWidget(lblHeroIcon, 0, Qt::AlignTop);
 
 	auto *heroCol = new QVBoxLayout();
@@ -454,15 +450,15 @@ QWidget *MainWindow::buildCamerasPage()
 	auto *lblEmptyTitle =
 		new QLabel("Pronto para receber suas câmeras", empty);
 	lblEmptyTitle->setStyleSheet(
-		"font-size: 17px; font-weight: 800; color: #F5F7FA;");
+		"font-size: 16px; font-weight: 700; color: #F2F4F7;");
 	heroCol->addWidget(lblEmptyTitle);
 
 	auto *lblFlow = new QLabel(
-		"<span style='background:#08090C; border:1px solid rgba(255,255,255,0.12); padding:2px 8px; color:#F5F7FA;'>Celular (CamStream Pro)</span>"
-		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
-		"<span style='background:#08090C; border:1px solid #F5A623; padding:2px 8px; color:#F5A623; font-weight:700;'>CamStream Bridge</span>"
-		"  <span style='color:#F5A623; font-weight:800;'>→</span>  "
-		"<span style='background:#08090C; border:1px solid rgba(46,204,113,0.45); padding:2px 8px; color:#2ECC71;'>Corte / vMix / SMIX / OBS (NDI)</span>",
+		"<span style='background:#07080B; border:1px solid #222630; padding:2px 8px; color:#F2F4F7;'>Celular (CamStream Pro)</span>"
+		"  <span style='color:#E89611; font-weight:700;'>→</span>  "
+		"<span style='background:#07080B; border:1px solid #E89611; padding:2px 8px; color:#E89611; font-weight:700;'>CamStream Bridge</span>"
+		"  <span style='color:#E89611; font-weight:700;'>→</span>  "
+		"<span style='background:#07080B; border:1px solid #1DB954; padding:2px 8px; color:#1DB954;'>Corte / vMix / SMIX / OBS (NDI®)</span>",
 		empty);
 	lblFlow->setWordWrap(true);
 	lblFlow->setStyleSheet("font-size: 12px;");
@@ -513,12 +509,13 @@ QWidget *MainWindow::buildCamerasPage()
 
 	outer->addWidget(body, 1);
 
-	// Bottom Dock fixo na tela Cameras
+	// Barra de status horizontal compacta (broadcast laptop friendly)
 	auto *dock = new QFrame(page);
 	dock->setObjectName("bottomDock");
+	dock->setFixedHeight(38);
 	auto *dl = new QHBoxLayout(dock);
-	dl->setContentsMargins(24, 10, 24, 10);
-	dl->setSpacing(12);
+	dl->setContentsMargins(20, 4, 20, 4);
+	dl->setSpacing(10);
 
 	const int initGain = static_cast<int>(std::lround(settings_.audioGainDb));
 	dockLblGain_ = new QLabel(
@@ -1536,8 +1533,7 @@ void MainWindow::updateOverallStatusBadge(const EngineSnapshot &snap)
 	}
 	if (statusProp != lastStatusProp_) {
 		lastStatusProp_ = statusProp;
-		lblGlobalStatus_->setProperty("status", statusProp);
-		repolish(lblGlobalStatus_);
+		setDynamicProperty(lblGlobalStatus_, "status", statusProp);
 	}
 }
 
