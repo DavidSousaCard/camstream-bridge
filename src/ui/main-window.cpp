@@ -403,8 +403,8 @@ QWidget *MainWindow::buildCamerasPage()
 	// Banner NDI Runtime ausente
 	auto *ndiErr = new QFrame(body);
 	ndiErr->setStyleSheet(
-		"QFrame { background-color: rgba(255, 69, 58, 0.14); "
-		"border: 1px solid rgba(255, 69, 58, 0.55); border-radius: 12px; }");
+		"QFrame { background-color: #1A0C0C; "
+		"border: 1px solid #E5352B; border-radius: 2px; }");
 	auto *nel = new QHBoxLayout(ndiErr);
 	nel->setContentsMargins(16, 12, 16, 12);
 	nel->setSpacing(12);
@@ -546,7 +546,7 @@ QWidget *MainWindow::buildCamerasPage()
 	dockBtnMute_->setCursor(Qt::PointingHandCursor);
 	if (settings_.audioMuted) {
 		dockBtnMute_->setStyleSheet(
-			"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
+			"background-color: #E5352B; color: #FFFFFF; border-color: #E5352B;");
 	}
 	connect(dockBtnMute_, &QPushButton::toggled, this,
 		&MainWindow::applyMuteChange);
@@ -587,7 +587,7 @@ QWidget *MainWindow::buildAudioNdiPage()
 
 	// Card Master Audio
 	auto *masterCard = new QFrame(page);
-	masterCard->setProperty("class", "glassCard");
+	masterCard->setProperty("class", "deckCard");
 	auto *ml = new QVBoxLayout(masterCard);
 	ml->setContentsMargins(20, 18, 20, 18);
 	ml->setSpacing(12);
@@ -643,6 +643,16 @@ QWidget *MainWindow::buildAudioNdiPage()
 	masterVuMeter_->setFixedSize(160, 26);
 	gainRow->addWidget(masterVuMeter_);
 
+	auto *btnResetGain = new QPushButton("0 dB", masterCard);
+	btnResetGain->setProperty("class", "btnSecondary");
+	btnResetGain->setCursor(Qt::PointingHandCursor);
+	btnResetGain->setToolTip("Voltar o ganho mestre para 0 dB");
+	connect(btnResetGain, &QPushButton::clicked, this, [this] {
+		if (sliderGain_)
+			sliderGain_->setValue(0);
+	});
+	gainRow->addWidget(btnResetGain);
+
 	btnMuteAudio_ = new QPushButton(
 		settings_.audioMuted ? "Mutado" : "Mudo", masterCard);
 	btnMuteAudio_->setCheckable(true);
@@ -650,7 +660,7 @@ QWidget *MainWindow::buildAudioNdiPage()
 	btnMuteAudio_->setCursor(Qt::PointingHandCursor);
 	if (settings_.audioMuted) {
 		btnMuteAudio_->setStyleSheet(
-			"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
+			"background-color: #E5352B; color: #FFFFFF; border-color: #E5352B;");
 	}
 	connect(btnMuteAudio_, &QPushButton::toggled, this,
 		&MainWindow::applyMuteChange);
@@ -809,7 +819,7 @@ QWidget *MainWindow::buildSettingsPage()
 
 	// Card 1: Tally e Fonte NDI
 	auto *ndiCard = new QFrame(page);
-	ndiCard->setProperty("class", "glassCard");
+	ndiCard->setProperty("class", "deckCard");
 	auto *nl = new QVBoxLayout(ndiCard);
 	nl->setContentsMargins(20, 18, 20, 18);
 	nl->setSpacing(12);
@@ -1108,7 +1118,7 @@ QWidget *MainWindow::buildGuidePage()
 
 	// Card superior: 3 passos horizontais
 	auto *stepsCard = new QFrame(page);
-	stepsCard->setProperty("class", "glassCard");
+	stepsCard->setProperty("class", "deckCard");
 	auto *sl = new QVBoxLayout(stepsCard);
 	sl->setContentsMargins(20, 18, 20, 18);
 	sl->setSpacing(14);
@@ -1167,30 +1177,31 @@ QWidget *MainWindow::buildGuidePage()
 	for (const auto &st : steps) {
 		auto *box = new QFrame(stepsCard);
 		box->setStyleSheet(
-			"QFrame { background-color: rgba(255,255,255,0.03); "
-			"border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; }");
+			"QFrame { background-color: #07080B; "
+			"border: 1px solid #222630; border-radius: 2px; }");
 		auto *bl = new QVBoxLayout(box);
 		bl->setContentsMargins(14, 14, 14, 14);
 		bl->setSpacing(8);
 
 		auto *badge = new QLabel(st.num, box);
-		badge->setFixedSize(30, 30);
+		badge->setFixedSize(28, 24);
 		badge->setAlignment(Qt::AlignCenter);
 		badge->setStyleSheet(
-			"background-color: rgba(245,166,35,0.18); color: #F5A623; "
-			"border: 1px solid rgba(245,166,35,0.50); border-radius: 15px; "
-			"font-weight: 800; font-size: 12px;");
+			"background-color: #1F1608; color: #E89611; "
+			"border: 1px solid #E89611; border-radius: 2px; "
+			"font-family: \"IBM Plex Mono\", Consolas, monospace; "
+			"font-weight: 700; font-size: 11px;");
 		bl->addWidget(badge);
 
 		auto *t = new QLabel(st.title, box);
 		t->setStyleSheet(
-			"border: none; background: transparent; font-weight: 700; font-size: 13.5px; color: #F5F7FA;");
+			"border: none; background: transparent; font-weight: 700; font-size: 13px; color: #F2F4F7;");
 		bl->addWidget(t);
 
 		auto *d = new QLabel(st.desc, box);
 		d->setWordWrap(true);
 		d->setStyleSheet(
-			"border: none; background: transparent; font-size: 12.5px; color: #9BA3B4; line-height: 1.45;");
+			"border: none; background: transparent; font-size: 12px; color: #8A919E; line-height: 1.45;");
 		bl->addWidget(d);
 		bl->addStretch(1);
 		stepsRow->addWidget(box, 1);
@@ -1215,17 +1226,17 @@ QWidget *MainWindow::buildGuidePage()
 	ll->addWidget(lblLeftTitle);
 
 	auto *lblLeftBody = new QLabel(
-		"• <b style='color:#2ECC71;'>● NO AR:</b> câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
-		"• <b style='color:#2ECC71;'>● VÍDEO PRONTO:</b> celular enviando vídeo; falta abrir a fonte NDI no switcher.<br/>"
-		"• <b style='color:#F5A623;'>● AGUARDANDO:</b> Bridge pronto, esperando a transmissão do celular.<br/>"
-		"• <b style='color:#FF453A;'>● SEM SINAL:</b> transmissão caiu — placeholder animado entrou no ar.<br/><br/>"
+		"• <b style='color:#1DB954;'>● NO AR:</b> câmera transmitindo vídeo e sendo recebida pelo switcher.<br/>"
+		"• <b style='color:#1DB954;'>● VÍDEO PRONTO:</b> celular enviando vídeo; falta abrir a fonte NDI no switcher.<br/>"
+		"• <b style='color:#E89611;'>● AGUARDANDO:</b> Bridge pronto, esperando a transmissão do celular.<br/>"
+		"• <b style='color:#E5352B;'>● SEM SINAL:</b> transmissão caiu — placeholder animado entrou no ar.<br/><br/>"
 		"• <b>Corte / vMix / SMIX:</b> recebem vídeo + áudio via NDI com <b>Tally automático por câmera</b> (porta 8088).<br/>"
 		"• <b>OBS Studio:</b> para usar só o OBS, prefira o plugin <b>CamStream Link</b> (~150 ms) e desligue a câmera no Bridge.<br/>"
 		"• <b>Zoom / Teams / Meet / Discord:</b> use o <b>NDI Webcam</b> (do pacote NDI Tools) e selecione a fonte do Bridge.",
 		leftCard);
 	lblLeftBody->setWordWrap(true);
 	lblLeftBody->setStyleSheet(
-		"color: #9BA3B4; font-size: 12.5px; line-height: 1.55;");
+		"color: #8A919E; font-size: 12.5px; line-height: 1.55;");
 	ll->addWidget(lblLeftBody);
 	ll->addStretch(1);
 	grid->addWidget(leftCard, 1);
@@ -1243,16 +1254,16 @@ QWidget *MainWindow::buildGuidePage()
 	rl->addWidget(lblRightTitle);
 
 	auto *lblHealth = new QLabel(
-		"• <b style='color:#F5A623;'>Alerta Âmbar:</b> bateria abaixo de 25% ou temperatura ≥ 42 °C.<br/>"
-		"• <b style='color:#FF453A;'>Alerta Vermelho + notificação:</b> bateria abaixo de 12% ou temperatura ≥ 45 °C.<br/><br/>"
+		"• <b style='color:#E89611;'>Alerta Âmbar:</b> bateria abaixo de 25% ou temperatura ≥ 42 °C.<br/>"
+		"• <b style='color:#E5352B;'>Alerta Vermelho + notificação:</b> bateria abaixo de 12% ou temperatura ≥ 45 °C.<br/><br/>"
 		"• <b>Celular não conecta / disputa com o OBS:</b> o servidor Link do celular aceita 1 cliente por vez. Feche a fonte Link no OBS ou clique em <b>Desligar</b> no cartão.<br/>"
 		"• <b>Aviso \"NDI Runtime not installed\" no Corte:</b> se o NDI Tools já está instalado, feche e reabra o Corte.<br/>"
-		"• <b>Áudio baixo:</b> ajuste o ganho (-12 a +30 dB) no rodapé ou na aba <b>Áudio &amp; NDI</b>.<br/>"
+		"• <b>Áudio baixo:</b> ajuste o ganho (-12 a +30 dB) no rodapé ou na aba <b>Áudio &amp; Saídas</b>.<br/>"
 		"• <b>Suporte técnico:</b> clique em <b>Exportar diagnóstico</b> na barra lateral para gerar o arquivo <b>.zip</b>.",
 		rightCard);
 	lblHealth->setWordWrap(true);
 	lblHealth->setStyleSheet(
-		"color: #9BA3B4; font-size: 12.5px; line-height: 1.55;");
+		"color: #8A919E; font-size: 12.5px; line-height: 1.55;");
 	rl->addWidget(lblHealth);
 	rl->addStretch(1);
 	grid->addWidget(rightCard, 1);
@@ -1294,7 +1305,7 @@ void MainWindow::applyMuteChange(bool muted)
 	engine_.setAudioMuted(muted);
 
 	const QString style =
-		muted ? "background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;"
+		muted ? "background-color: #E5352B; color: #FFFFFF; border-color: #E5352B;"
 		      : "";
 	if (dockBtnMute_) {
 		QSignalBlocker b(dockBtnMute_);
@@ -1465,26 +1476,26 @@ void MainWindow::refreshUi()
 		case srt::State::Listening:
 			lblSrtStatus_->setText("● AGUARDANDO RECEPTOR");
 			lblSrtStatus_->setStyleSheet(
-				"color: #F5A623; border-color: rgba(245,166,35,0.45);");
+				"color: #E89611; border-color: #E89611; background-color: #1F1608;");
 			break;
 		case srt::State::Connecting:
 			lblSrtStatus_->setText("● CONECTANDO...");
 			lblSrtStatus_->setStyleSheet(
-				"color: #F5A623; border-color: rgba(245,166,35,0.45);");
+				"color: #E89611; border-color: #E89611; background-color: #1F1608;");
 			break;
 		case srt::State::Streaming:
 			lblSrtStatus_->setText(
 				QString("● TRANSMITINDO (%1 pcts)")
 					.arg(st.videoPackets));
 			lblSrtStatus_->setStyleSheet(
-				"color: #2ECC71; border-color: rgba(46,204,113,0.50);");
+				"color: #1DB954; border-color: #1DB954; background-color: #0A1910;");
 			break;
 		case srt::State::Error:
 			lblSrtStatus_->setText("● ERRO SRT");
 			lblSrtStatus_->setToolTip(
 				QString::fromStdString(st.lastError));
 			lblSrtStatus_->setStyleSheet(
-				"color: #FF453A; border-color: rgba(255,69,58,0.50);");
+				"color: #E5352B; border-color: #E5352B; background-color: #1A0C0C;");
 			break;
 		}
 	}
@@ -1659,15 +1670,15 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		// Linha em Canais por Camera (com VU ao vivo + dB + Mudo)
 		auto *rowA = new QFrame();
 		rowA->setStyleSheet(
-			"QFrame { background-color: rgba(255,255,255,0.03); "
-			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
+			"QFrame { background-color: #07080B; "
+			"border: 1px solid #222630; border-radius: 2px; }");
 		auto *al = new QHBoxLayout(rowA);
 		al->setContentsMargins(12, 8, 12, 8);
 		al->setSpacing(10);
 		auto *lblA = new QLabel(
 			QString("<b>%1</b><br/><span style='color:%2; font-size:11px;'>%3</span>")
 				.arg(camName,
-				     c.streaming ? "#2ECC71" : "#9BA3B4",
+				     c.streaming ? "#1DB954" : "#8A919E",
 				     c.streaming ? "● Transmitindo"
 						 : "○ Em espera"),
 			rowA);
@@ -1693,7 +1704,7 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		btnM->setCursor(Qt::PointingHandCursor);
 		if (c.audioMuted) {
 			btnM->setStyleSheet(
-				"background-color: #FF453A; color: #FFFFFF; border-color: #FF6961;");
+				"background-color: #E5352B; color: #FFFFFF; border-color: #E5352B;");
 		}
 		connect(btnM, &QPushButton::toggled, this,
 			[this, camId](bool m) {
@@ -1708,8 +1719,8 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 		// Linha em Saidas NDI Ativas (com status ao vivo + conexoes + Copiar)
 		auto *rowN = new QFrame();
 		rowN->setStyleSheet(
-			"QFrame { background-color: rgba(255,255,255,0.03); "
-			"border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }");
+			"QFrame { background-color: #07080B; "
+			"border: 1px solid #222630; border-radius: 2px; }");
 		auto *nl = new QHBoxLayout(rowN);
 		nl->setContentsMargins(12, 8, 12, 8);
 		nl->setSpacing(10);
@@ -1722,8 +1733,8 @@ void MainWindow::updateAudioNdiLists(const EngineSnapshot &snap)
 						     .arg(c.ndiConnections));
 		const QString stateColor =
 			(c.streaming && c.ndiConnections > 0)
-				? "#2ECC71"
-				: (c.streaming ? "#5EE07D" : "#F5A623");
+				? "#1DB954"
+				: (c.streaming ? "#1DB954" : "#E89611");
 		const QString stateText =
 			(c.streaming && c.ndiConnections > 0)
 				? "● NO AR"
