@@ -261,6 +261,7 @@ MainWindow::MainWindow(BridgeEngine &engine,
 	stack_ = new QStackedWidget(contentWrap);
 	stack_->addWidget(buildCamerasPage());
 	stack_->addWidget(buildAudioNdiPage());
+	stack_->addWidget(buildVideoCallPage());
 	stack_->addWidget(buildSettingsPage());
 	stack_->addWidget(buildLogsPage());
 	stack_->addWidget(buildGuidePage());
@@ -408,11 +409,12 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 	addSectionHeader("ROUTING");
 	addNavBtn(0, "Câmeras");
 	addNavBtn(1, "Áudio && Saídas");
+	addNavBtn(2, "Videochamada");
 
 	addSectionHeader("SYSTEM");
-	addNavBtn(2, "Configurações");
-	addNavBtn(3, "Logs de Sistema");
-	addNavBtn(4, "Guia rápido");
+	addNavBtn(3, "Configurações");
+	addNavBtn(4, "Logs de Sistema");
+	addNavBtn(5, "Guia rápido");
 
 	connect(navGroup_, &QButtonGroup::idClicked, this,
 		&MainWindow::switchPage);
@@ -482,7 +484,7 @@ void MainWindow::switchPage(int index)
 {
 	if (!stack_ || index < 0 || index >= stack_->count())
 		return;
-	if (index != 2)
+	if (index != 3)
 		hideLanPinField();
 	stack_->setCurrentIndex(index);
 	if (navGroup_) {
@@ -501,16 +503,21 @@ void MainWindow::switchPage(int index)
 			"Ganho master, fontes NDI ativas e saída SRT (MPEG-TS sem re-encode)");
 		break;
 	case 2:
+		lblScreenTitle_->setText("Videochamada");
+		lblScreenSubtitle_->setText(
+			"Câmera virtual (aparece como webcam no Zoom / Teams / Meet)");
+		break;
+	case 3:
 		lblScreenTitle_->setText("Configurações");
 		lblScreenSubtitle_->setText(
 			"Tally automático, comportamento e pasta de logs");
 		break;
-	case 3:
+	case 4:
 		lblScreenTitle_->setText("Logs de Sistema");
 		lblScreenSubtitle_->setText(
 			"Diagnóstico em tempo real para suporte e bancada");
 		break;
-	case 4:
+	case 5:
 		lblScreenTitle_->setText("Guia rápido");
 		lblScreenSubtitle_->setText(
 			"Passo a passo offline, legenda de cores e solução de problemas");
@@ -612,7 +619,7 @@ QWidget *MainWindow::buildCamerasPage()
 	btnVerGuia->setProperty("class", "btnPrimary");
 	btnVerGuia->setCursor(Qt::PointingHandCursor);
 	connect(btnVerGuia, &QPushButton::clicked, this,
-		[this] { switchPage(4); });
+		[this] { switchPage(5); });
 	btnRow->addWidget(btnVerGuia);
 
 	auto *lblHintWait = new QLabel(
@@ -952,6 +959,278 @@ QWidget *MainWindow::buildAudioNdiPage()
 
 	scroll->setWidget(page);
 	return scroll;
+}
+
+QWidget *MainWindow::buildVideoCallPage()
+{
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	auto *page = new QWidget(scroll);
+	auto *layout = new QVBoxLayout(page);
+	layout->setContentsMargins(24, 18, 24, 18);
+	layout->setSpacing(14);
+
+	// A) Cartao principal "Camera virtual"
+	auto *mainCard = new QFrame(page);
+	mainCard->setProperty("class", "deckCard");
+	auto *ml = new QVBoxLayout(mainCard);
+	ml->setContentsMargins(20, 18, 20, 18);
+	ml->setSpacing(12);
+
+	auto *topRow = new QHBoxLayout();
+	topRow->setSpacing(12);
+	auto *lblTitle = new QLabel(
+		"Câmera virtual (aparece como webcam no Zoom / Teams / Meet)",
+		mainCard);
+	lblTitle->setProperty("class", "sectionTitle");
+	topRow->addWidget(lblTitle);
+
+	lblVcamStatus_ = new QLabel("● DESLIGADA", mainCard);
+	lblVcamStatus_->setProperty("class", "telemetryTag");
+	topRow->addWidget(lblVcamStatus_);
+	topRow->addStretch(1);
+
+	auto *lblSw = new QLabel("Ativar câmera virtual", mainCard);
+	lblSw->setStyleSheet("font-weight: 700; color: #F2F4F7;");
+	topRow->addWidget(lblSw);
+
+	swVcamEnabled_ = new ToggleSwitch(mainCard);
+	swVcamEnabled_->setChecked(settings_.vcamEnabled);
+	connect(swVcamEnabled_, &ToggleSwitch::toggled, this,
+		[this](bool enabled) {
+			settings_.vcamEnabled = enabled;
+			engine_.setVcamEnabled(enabled);
+			persistSettings();
+			updateVideoCallPage(engine_.snapshot());
+		});
+	topRow->addWidget(swVcamEnabled_);
+	ml->addLayout(topRow);
+
+	auto *lblConcept = new QLabel(
+		"O Bridge disponibiliza a webcam virtual <b>\"CamStream Bridge Camera\"</b> (1280×720 · 30 fps). "
+		"Funciona ao mesmo tempo que o NDI e <b>não precisa de switcher</b> para videochamadas. "
+		"Nesta fase V1, use o <b>microfone do PC</b> no Zoom/Teams/Meet (sem microfone virtual).",
+		mainCard);
+	lblConcept->setWordWrap(true);
+	lblConcept->setStyleSheet("color: #8A919E; font-size: 12.5px;");
+	ml->addWidget(lblConcept);
+
+#ifndef _WIN32
+	auto *lblLinux = new QLabel(
+		"No Linux, a câmera virtual usa o módulo <b>v4l2loopback</b>. "
+		"Instale com <code>sudo apt install v4l2loopback-dkms</code> e carregue com "
+		"<code>sudo modprobe v4l2loopback exclusive_caps=1 card_label=\"CamStream Bridge Camera\"</code>.",
+		mainCard);
+	lblLinux->setWordWrap(true);
+	lblLinux->setStyleSheet(
+		"background-color: #1F1608; border: 1px solid #E89611; border-radius: 2px; "
+		"color: #E89611; padding: 10px 12px; font-size: 12px;");
+	ml->addWidget(lblLinux);
+#endif
+
+	lblVcamNoVideoHint_ = new QLabel(
+		"● Nenhum celular transmitindo agora. Você pode ligar a câmera virtual mesmo assim: "
+		"a chamada exibirá o placeholder animado até o celular começar a transmitir.",
+		mainCard);
+	lblVcamNoVideoHint_->setWordWrap(true);
+	lblVcamNoVideoHint_->setStyleSheet(
+		"background-color: #1F1608; border: 1px solid #E89611; border-radius: 2px; "
+		"color: #E89611; padding: 9px 12px; font-size: 12px;");
+	ml->addWidget(lblVcamNoVideoHint_);
+
+	auto *selRow = new QHBoxLayout();
+	selRow->setSpacing(10);
+	auto *lblSel = new QLabel("Qual celular usar:", mainCard);
+	lblSel->setFixedWidth(140);
+	selRow->addWidget(lblSel);
+
+	comboVcamCamera_ = new QComboBox(mainCard);
+	comboVcamCamera_->addItem("Automático (primeiro transmitindo)", "");
+	connect(comboVcamCamera_, &QComboBox::currentIndexChanged, this,
+		[this](int idx) {
+			if (idx < 0 || !comboVcamCamera_)
+				return;
+			const QString id =
+				comboVcamCamera_->itemData(idx).toString();
+			settings_.vcamCameraId = id;
+			engine_.setVcamCameraId(id.toStdString());
+			persistSettings();
+		});
+	selRow->addWidget(comboVcamCamera_, 1);
+	ml->addLayout(selRow);
+	layout->addWidget(mainCard);
+
+	// B) Cartao "Como conectar no seu programa"
+	auto *guideCard = new QFrame(page);
+	guideCard->setProperty("class", "glassCard");
+	auto *gl = new QVBoxLayout(guideCard);
+	gl->setContentsMargins(20, 18, 20, 18);
+	gl->setSpacing(12);
+
+	auto *lblGuideTitle =
+		new QLabel("Como conectar no seu programa", guideCard);
+	lblGuideTitle->setProperty("class", "sectionTitle");
+	gl->addWidget(lblGuideTitle);
+
+	auto *appRow = new QHBoxLayout();
+	appRow->setSpacing(8);
+	vcamAppGroup_ = new QButtonGroup(this);
+	vcamAppGroup_->setExclusive(true);
+	const QStringList apps = {"Zoom", "Teams", "Meet", "Outro"};
+	for (int i = 0; i < apps.size(); ++i) {
+		auto *pill = new QPushButton(apps[i], guideCard);
+		pill->setProperty("class", "filterPill");
+		pill->setCheckable(true);
+		pill->setCursor(Qt::PointingHandCursor);
+		if (i == 0)
+			pill->setChecked(true);
+		vcamAppGroup_->addButton(pill, i);
+		appRow->addWidget(pill);
+	}
+	appRow->addStretch(1);
+	connect(vcamAppGroup_, &QButtonGroup::idClicked, this,
+		[this](int idx) {
+			vcamAppIndex_ = idx;
+			updateVideoCallGuideText();
+		});
+	gl->addLayout(appRow);
+
+	lblVcamSteps_ = new QLabel(guideCard);
+	lblVcamSteps_->setWordWrap(true);
+	lblVcamSteps_->setStyleSheet(
+		"background-color: #07080B; border: 1px solid #222630; border-radius: 2px; "
+		"color: #F2F4F7; padding: 12px 14px; font-size: 12.5px; line-height: 1.55;");
+	gl->addWidget(lblVcamSteps_);
+	updateVideoCallGuideText();
+
+	auto *lblLimits = new QLabel(
+		"<b>Problemas comuns e limites desta versão (V1):</b><br/>"
+		"• <b>Não apareceu na lista:</b> ligue a câmera virtual aqui e feche/reabra o programa de chamada.<br/>"
+		"• <b>Windows bloqueou:</b> Configurações &gt; Privacidade &gt; Câmera &gt; permitir aplicativos da área de trabalho.<br/>"
+		"• <b>Apps só Media Foundation</b> (Câmera do Windows e algumas versões novas do Teams) não enxergam DirectShow — use o <b>Teams Web</b> no navegador.",
+		guideCard);
+	lblLimits->setWordWrap(true);
+	lblLimits->setStyleSheet("color: #8A919E; font-size: 12px; line-height: 1.5;");
+	gl->addWidget(lblLimits);
+	layout->addWidget(guideCard);
+
+	// C) Resumo em uma linha no rodape da aba
+	lblVcamSummary_ = new QLabel(
+		"Câmera virtual desligada — 720p30 — microfone do PC", page);
+	lblVcamSummary_->setProperty("class", "telemetryTag");
+	layout->addWidget(lblVcamSummary_);
+
+	layout->addStretch(1);
+	scroll->setWidget(page);
+	return scroll;
+}
+
+void MainWindow::updateVideoCallGuideText()
+{
+	if (!lblVcamSteps_)
+		return;
+	switch (vcamAppIndex_) {
+	case 0: // Zoom
+		lblVcamSteps_->setText(
+			"<b>1.</b> Abra o <b>Zoom</b> &gt; Configurações &gt; Vídeo.<br/>"
+			"<b>2.</b> Em Câmera, selecione <b>\"CamStream Bridge Camera\"</b>.<br/>"
+			"<b>3.</b> Em Áudio &gt; Microfone, mantenha o <b>microfone do seu PC</b>.<br/>"
+			"<b>4.</b> Se não aparecer, feche e reabra o Zoom.");
+		break;
+	case 1: // Teams
+		lblVcamSteps_->setText(
+			"<b>1.</b> Abra o <b>Microsoft Teams</b> &gt; Configurações &gt; Dispositivos.<br/>"
+			"<b>2.</b> Em Câmera, selecione <b>\"CamStream Bridge Camera\"</b>.<br/>"
+			"<b>3.</b> Em Microfone, mantenha o <b>microfone do seu PC</b>.<br/>"
+			"<b>4.</b> No Teams novo (MSIX), se a câmera virtual não aparecer, abra o <b>Teams Web</b> no Chrome/Edge.");
+		break;
+	case 2: // Meet
+		lblVcamSteps_->setText(
+			"<b>1.</b> No <b>Google Meet</b> (Chrome ou Edge), clique na engrenagem da chamada.<br/>"
+			"<b>2.</b> Em Vídeo, escolha <b>\"CamStream Bridge Camera\"</b>.<br/>"
+			"<b>3.</b> Em Áudio, mantenha o <b>microfone do seu PC</b>.<br/>"
+			"<b>4.</b> Permita o acesso à câmera quando o navegador pedir.");
+		break;
+	default: // Outro
+		lblVcamSteps_->setText(
+			"<b>1.</b> Abra qualquer programa que aceite webcam USB.<br/>"
+			"<b>2.</b> Selecione <b>\"CamStream Bridge Camera\"</b> na lista de câmeras.<br/>"
+			"<b>3.</b> Use o <b>microfone do PC</b> (sem microfone virtual nesta fase).");
+		break;
+	}
+}
+
+void MainWindow::updateVideoCallPage(const EngineSnapshot &snap)
+{
+	if (!lblVcamStatus_ || !comboVcamCamera_)
+		return;
+
+	QString sig;
+	for (const auto &c : snap.cameras) {
+		sig += QString::fromStdString(c.id) + "|" +
+		       QString::fromStdString(c.name) + "|" +
+		       (c.streaming ? "1" : "0") + ";";
+	}
+	if (sig != lastVcamListSig_) {
+		lastVcamListSig_ = sig;
+		QSignalBlocker b(comboVcamCamera_);
+		const QString curId = settings_.vcamCameraId;
+		comboVcamCamera_->clear();
+		comboVcamCamera_->addItem("Automático (primeiro transmitindo)",
+					  "");
+		int targetIdx = 0;
+		for (std::size_t i = 0; i < snap.cameras.size(); ++i) {
+			const auto &c = snap.cameras[i];
+			const QString label = QString::fromStdString(c.name) +
+					      (c.streaming ? " (transmitindo)"
+							   : " (em espera)");
+			const QString qId = QString::fromStdString(c.id);
+			comboVcamCamera_->addItem(label, qId);
+			if (!curId.isEmpty() && curId == qId)
+				targetIdx = static_cast<int>(i) + 1;
+		}
+		comboVcamCamera_->setCurrentIndex(targetIdx);
+	}
+
+	if (lblVcamNoVideoHint_)
+		lblVcamNoVideoHint_->setVisible(!snap.hasActiveVideo);
+
+	const auto &st = snap.vcamStatus;
+	QString stateWord = "desligada";
+	switch (st.state) {
+	case vcam::State::Off:
+		lblVcamStatus_->setText("● DESLIGADA");
+		lblVcamStatus_->setStyleSheet("");
+		stateWord = "desligada";
+		break;
+	case vcam::State::Ready:
+		lblVcamStatus_->setText("● PRONTA");
+		lblVcamStatus_->setStyleSheet(
+			"color: #E89611; border-color: #E89611; background-color: #1F1608; font-weight: 700;");
+		stateWord = "pronta";
+		break;
+	case vcam::State::InUse:
+		lblVcamStatus_->setText(
+			QString("● EM USO (%1)").arg(st.consumerCount));
+		lblVcamStatus_->setStyleSheet(
+			"color: #1DB954; border-color: #1DB954; background-color: #0A1910; font-weight: 700;");
+		stateWord = "em uso";
+		break;
+	case vcam::State::Unavailable:
+		lblVcamStatus_->setText("● INDISPONÍVEL");
+		lblVcamStatus_->setStyleSheet("");
+		stateWord = "indisponível";
+		break;
+	}
+
+	if (lblVcamSummary_) {
+		const QString camText = comboVcamCamera_->currentText().isEmpty()
+						? "Automático"
+						: comboVcamCamera_->currentText();
+		lblVcamSummary_->setText(
+			QString("Câmera virtual %1 — %2 — 720p30 — microfone do PC")
+				.arg(stateWord, camText));
+	}
 }
 
 QWidget *MainWindow::buildSettingsPage()
@@ -1615,6 +1894,7 @@ void MainWindow::refreshUi()
 	updateOverallStatusBadge(snap);
 	updateCameraCards(snap);
 	updateAudioNdiLists(snap);
+	updateVideoCallPage(snap);
 	updateSrtUrlDisplay(snap.cameras);
 	updateLogsView(snap, false);
 	updateTrayState(snap);

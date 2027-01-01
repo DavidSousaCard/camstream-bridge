@@ -49,6 +49,7 @@ private:
 	QWidget *buildHeader(QWidget *parent);
 	QWidget *buildCamerasPage();
 	QWidget *buildAudioNdiPage();
+	QWidget *buildVideoCallPage();
 	QWidget *buildSettingsPage();
 	QWidget *buildLogsPage();
 	QWidget *buildGuidePage();
@@ -66,6 +67,8 @@ private:
 	void updateOverallStatusBadge(const EngineSnapshot &snap);
 	void updateCameraCards(const EngineSnapshot &snap);
 	void updateAudioNdiLists(const EngineSnapshot &snap);
+	void updateVideoCallPage(const EngineSnapshot &snap);
+	void updateVideoCallGuideText();
 	void updateLogsView(const EngineSnapshot &snap, bool forceRefresh);
 	void updateTrayState(const EngineSnapshot &snap);
 	void checkCriticalNotifications(const EngineSnapshot &snap);
@@ -136,7 +139,18 @@ private:
 	QLineEdit *editSrtUrl_ = nullptr;
 	QPushButton *btnCopySrt_ = nullptr;
 
-	// Pagina 2: Configuracoes
+	// Pagina 2: Videochamada (DirectShow / v4l2loopback)
+	ToggleSwitch *swVcamEnabled_ = nullptr;
+	QLabel *lblVcamStatus_ = nullptr;
+	QLabel *lblVcamNoVideoHint_ = nullptr;
+	QComboBox *comboVcamCamera_ = nullptr;
+	QButtonGroup *vcamAppGroup_ = nullptr;
+	QLabel *lblVcamSteps_ = nullptr;
+	QLabel *lblVcamSummary_ = nullptr;
+	QString lastVcamListSig_;
+	int vcamAppIndex_ = 0;
+
+	// Pagina 3: Configuracoes
 	QComboBox *comboTallyMode_ = nullptr;
 	QLineEdit *editNdiName_ = nullptr;
 	QPushButton *btnApplyNdiName_ = nullptr;

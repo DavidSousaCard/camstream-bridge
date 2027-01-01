@@ -66,6 +66,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/Release/camstream-bridge.exe dist/ -Force
+          if (Test-Path build/Release/CamStreamVirtualCam.dll) {
+            Copy-Item build/Release/CamStreamVirtualCam.dll dist/ -Force
+          }
           Copy-Item deps/ffmpeg/bin/*.dll dist/ -Force
           if (Test-Path camstream-bridge/docs/manual_camstream_bridge.html) {
             Copy-Item camstream-bridge/docs/manual_camstream_bridge.html dist/ -Force

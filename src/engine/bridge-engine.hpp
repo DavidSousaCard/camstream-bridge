@@ -13,6 +13,7 @@
 #include "../media/audio-decoder.hpp"
 #include "../media/video-decoder.hpp"
 #include "../outputs/srt/srt-output.hpp"
+#include "../outputs/vcam/vcam-output.hpp"
 #include "corte-tally.hpp"
 #ifdef CAMSTREAM_ENABLE_NDI
 #include "../outputs/ndi/ndi-output.hpp"
@@ -117,6 +118,8 @@ struct EngineSnapshot {
 	bool showPreviewThumbnails = true;
 	std::string logDir;
 	srt::Status srtStatus;
+	vcam::Status vcamStatus;
+	std::string vcamCameraId;
 	std::vector<CameraSnapshot> cameras;
 	std::vector<std::string> recentLogs;
 };
@@ -133,6 +136,8 @@ struct EngineOptions {
 	bool autoReconnect = true;
 	bool showPreviewThumbnails = true;
 	srt::Config srt;
+	bool vcamEnabled = false;
+	std::string vcamCameraId;
 	std::string lanPin;
 	std::string logDir;
 	// Overrides persistidos por deviceId (Fase 3 multicamera)
@@ -216,6 +221,8 @@ public:
 	void setAutoReconnect(bool enabled);
 	void setShowPreviewThumbnails(bool enabled);
 	void setSrtConfig(const srt::Config &cfg);
+	void setVcamEnabled(bool enabled);
+	void setVcamCameraId(const std::string &deviceId);
 	void setLanPin(const std::string &pin);
 	void setNdiSourceName(const std::string &name);
 	void selectDeviceById(const std::string &deviceId);
@@ -285,6 +292,8 @@ private:
 	std::atomic<bool> audioMuted_{false};
 	std::atomic<int> tallyMode_{static_cast<int>(TallyMode::Auto)};
 	std::unique_ptr<srt::Output> srt_;
+	std::unique_ptr<vcam::Output> vcam_;
+	std::string vcamCameraId_;
 };
 
 } // namespace bridge

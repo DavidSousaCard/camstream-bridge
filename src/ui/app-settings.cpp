@@ -86,6 +86,8 @@ BridgeSettings AppSettingsStore::load()
 	s.srtPort = std::clamp(ini.value("srt/port", 9000).toInt(), 1024, 65535);
 	s.srtLatencyMs =
 		std::clamp(ini.value("srt/latency_ms", 120).toInt(), 20, 2000);
+	s.vcamEnabled = ini.value("vcam/enabled", false).toBool();
+	s.vcamCameraId = ini.value("vcam/camera_id", "").toString().trimmed();
 	s.lanPin = ini.value("security/lan_pin", "").toString().trimmed();
 
 	const int camCount = ini.beginReadArray("cameras");
@@ -131,6 +133,8 @@ void AppSettingsStore::save(const BridgeSettings &s)
 						   : s.srtHost.trimmed());
 	ini.setValue("srt/port", std::clamp(s.srtPort, 1024, 65535));
 	ini.setValue("srt/latency_ms", std::clamp(s.srtLatencyMs, 20, 2000));
+	ini.setValue("vcam/enabled", s.vcamEnabled);
+	ini.setValue("vcam/camera_id", s.vcamCameraId.trimmed());
 	ini.setValue("security/lan_pin", s.lanPin.trimmed());
 
 	QSet<QString> allIds;

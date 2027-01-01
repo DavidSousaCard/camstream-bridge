@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Versao do pacote (ex. 2.3.1)
+        description: Versao do pacote (ex. 2.4.0)
         required: false
-        default: '2.3.1'
+        default: '2.4.0'
 
 permissions:
   actions: read
@@ -16,7 +16,7 @@ jobs:
   installer:
     runs-on: windows-2022
     env:
-      APP_VERSION: ${{ inputs.version || '2.3.1' }}
+      APP_VERSION: ${{ inputs.version || '2.4.0' }}
     steps:
       - uses: actions/checkout@v4
 

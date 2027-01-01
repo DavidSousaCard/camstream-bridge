@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(camstream-bridge VERSION 2.3.1 LANGUAGES CXX)
+project(camstream-bridge VERSION 2.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -65,7 +65,9 @@ if(AVCODEC_INCLUDE AND AVFORMAT_LIB AND AVCODEC_LIB AND AVUTIL_LIB)
 endif()
 
 # Motor headless reutilizavel pela GUI Qt6 (zero dependencia Qt).
-add_library(bridge-engine src/engine/bridge-engine.cpp)
+add_library(bridge-engine
+  src/engine/bridge-engine.cpp
+  src/outputs/vcam/vcam-output.cpp)
 target_include_directories(bridge-engine PUBLIC include src)
 target_link_libraries(bridge-engine PUBLIC bridge-media bridge-output-srt)
 if(CAMSTREAM_ENABLE_NDI)
@@ -74,6 +76,13 @@ if(CAMSTREAM_ENABLE_NDI)
 endif()
 if(WIN32)
   target_link_libraries(bridge-engine PUBLIC ws2_32)
+  # Filtro DirectShow x64 puro (zero BaseClasses / zero dependencia Qt)
+  add_library(CamStreamVirtualCam SHARED
+    src/outputs/vcam/camstream-vcam-dshow.cpp
+    src/outputs/vcam/camstream-vcam-dshow.def)
+  target_include_directories(CamStreamVirtualCam PRIVATE src)
+  target_link_libraries(CamStreamVirtualCam PRIVATE
+    ole32 oleaut32 advapi32 strmiids)
 endif()
 
 # CLI headless preservado para testes/soak em terminal.

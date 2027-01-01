@@ -295,6 +295,13 @@ void BridgeEngine::start(const EngineOptions &options)
 	srt_ = std::make_unique<srt::Output>(
 		[this](const std::string &m) { appendLog(m); });
 	srt_->configure(options_.srt);
+
+	vcam_ = std::make_unique<vcam::Output>();
+	{
+		std::lock_guard<std::mutex> lock(stateMutex_);
+		vcamCameraId_ = options_.vcamCameraId;
+	}
+	vcam_->setEnabled(options_.vcamEnabled);
 }
 
 void BridgeEngine::stop()
@@ -303,6 +310,10 @@ void BridgeEngine::stop()
 		return;
 	if (workerThread_.joinable())
 		workerThread_.join();
+	if (vcam_) {
+		vcam_->setEnabled(false);
+		vcam_.reset();
+	}
 	if (srt_) {
 		srt_->stop();
 		srt_.reset();
@@ -747,6 +758,20 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 								8);
 						}
 					}
+					if (vcam_ && vcam_->isEnabled()) {
+						std::string targetId;
+						{
+							std::lock_guard<std::mutex> sl(
+								stateMutex_);
+							targetId = vcamCameraId_;
+						}
+						if (targetId.empty() ||
+						    targetId == sp->id) {
+							vcam_->submitRgbFrame(
+								rgb.data(), kTW,
+								kTH, true);
+						}
+					}
 					std::lock_guard<std::mutex> ml(
 						sp->metaMutex);
 					sp->thumbRgb = std::move(rgb);
@@ -1109,6 +1134,20 @@ void BridgeEngine::setSrtConfig(const srt::Config &cfg)
 	options_.srt = cfg;
 	if (srt_)
 		srt_->configure(cfg);
+}
+
+void BridgeEngine::setVcamEnabled(bool enabled)
+{
+	options_.vcamEnabled = enabled;
+	if (vcam_)
+		vcam_->setEnabled(enabled);
+}
+
+void BridgeEngine::setVcamCameraId(const std::string &deviceId)
+{
+	options_.vcamCameraId = deviceId;
+	std::lock_guard<std::mutex> lock(stateMutex_);
+	vcamCameraId_ = deviceId;
 }
 
 void BridgeEngine::setLanPin(const std::string &pin)
@@ -1474,11 +1513,13 @@ EngineSnapshot BridgeEngine::snapshot() const
 	snap.autoReconnect = autoReconnect_.load();
 	snap.showPreviewThumbnails = showPreviewThumbnails_.load();
 	snap.srtStatus = srt_ ? srt_->status() : srt::Status{};
+	snap.vcamStatus = vcam_ ? vcam_->status() : vcam::Status{};
 	{
 		std::lock_guard<std::mutex> lock(stateMutex_);
 		snap.computerName = computerName_;
 		snap.ndiSourceName = ndiSourceName_;
 		snap.logDir = logDir_;
+		snap.vcamCameraId = vcamCameraId_;
 		snap.recentLogs.assign(logRing_.begin(), logRing_.end());
 	}
 
