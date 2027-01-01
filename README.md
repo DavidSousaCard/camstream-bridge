@@ -1,21 +1,22 @@
-# CamStream Bridge — v2.2.0
+# CamStream Bridge — v2.3.0
 
 Cliente desktop gratuito (Windows/Linux x64) que recebe um ou mais celulares com o **CamStream Pro** via protocolo **CamStream Link** (`camstream-core`, MIT) e entrega vídeo, áudio e Tally para switchers profissionais (**Corte, vMix, SMIX, Wirecast, OBS Studio**) via **NDI®** e **SRT**, além de videochamadas (**Zoom, Teams, Meet, Discord**) através do *NDI Webcam*.
 
 > **Manual completo offline:** abra [`docs/manual_camstream_bridge.html`](docs/manual_camstream_bridge.html) no navegador para o guia detalhado de instalação, requisitos, drivers, configurações, modos de uso e solução de problemas.
 
-## Principais recursos (v2.2.0)
+## Principais recursos (v2.3.0 — Identidade Visual v2.0)
 
-- **Interface Desktop Qt 6 Widgets (`Liquid Glass Dark Broadcast`):** barra lateral persistente com 5 telas (**Câmeras**, **Áudio & Saídas**, **Configurações**, **Logs de Sistema**, **Guia rápido**), barra de título nativa escura no Windows 11, bandeja do sistema, instância única e inicialização opcional com o sistema.
+- **Identidade Visual v2.0 (*Optical C-Gate / Control Instrument 92/6/2*):** interface Qt 6 Widgets com chassi anodizado (`#0A0B0D`, `#0D0F14`, `#111318`, `#161921`, `#07080B`, `#222630`), foco operacional único em tungstênio (`#E89611`), telemetria sagrada (`#E5352B` PGM/crítico, `#1DB954` PVW/NDI ativo/VU nominal), cantos `2px`, marca vetorial pura **Optical C-Gate Bridge** na sidebar (`ROUTING / SYSTEM`, barra ativa esquerda `3px #E89611`), ícone oficial v2.0 com chassi escuro na bandeja (alto contraste em taskbar clara e escura), barra de título nativa escura no Windows 11 e compatibilidade total Qt 6.4.2 (Linux) + Qt 6.8.2 (Windows).
+- **Placeholders dinâmicos `1920×1080` limpos (`STANDBY` ↔ `NO SIGNAL`):** slates v2.0 com vinheta radial `#studioVignette` e 4 cantos totalmente limpos, alternando automaticamente entre **`STANDBY`** (âmbar `#E89611` + spinner animado) antes da primeira transmissão e **`NO SIGNAL`** (vermelho `#E5352B` + spinner vermelho) em quedas durante uma live ativa.
 - **Multicâmera real:** cada celular descoberto (`UDP 47810`) ou adicionado manualmente por IP ganha sessão, decoder, saída NDI, mudo e Tally independentes (1ª câmera preserva o nome `CamStream Bridge`, persistido por `deviceId` em `config.ini`).
-- **Saída NDI® (módulo isolado):** carregamento dinâmico do runtime NDI instalado pelo usuário (zero redistribuição de DLLs NDI), áudio estéreo 48 kHz float planar (`FLTp`) e **placeholder animado** automático em quedas de sinal.
+- **Saída NDI® (módulo isolado):** carregamento dinâmico do runtime NDI instalado pelo usuário (zero redistribuição de DLLs NDI) e áudio estéreo 48 kHz float planar (`FLTp`).
 - **Saída SRT (MPEG-TS sem re-encode):** modos **Listener** e **Caller** rodando em paralelo ao NDI em thread e fila próprias (`0 ms` de impacto no pipeline NDI), com porta, latência e URL pronta para copiar.
-- **Tally Light automático e manual:** integração XML com **Corte / vMix / SMIX** (porta HTTP `8088`), Tally nativo NDI (vMix / OBS+DistroAV) e botões manuais **Program / Preview / Standby**.
+- **Tally Light automático e manual:** integração XML com **Corte / vMix / SMIX** (porta HTTP `8088`), Tally nativo NDI (vMix / OBS+DistroAV), faixa superior de `3px` + chip sólido (`PGM / PVW / STBY`) no cartão e botões manuais `PGM / PVW / STBY` liberados exclusivamente no modo Manual (evitando cliques acidentais no modo Automático).
 - **Controle remoto retrátil (`MSG_CONFIG 0x32`):** troca de lente (`0.6x / 1x / 3x / Frontal`), foco, exposição, balanço de branco, blackout OLED e iniciar/parar stream direto no cartão da câmera (quando liberado no app).
-- **Pareamento opcional por PIN na rede local:** campo **PIN LAN** em *Configurações* (salvo em `config.ini`) enviado no `MSG_HELLO`, com alerta visual `🔒 PIN INCORRETO` no cartão caso o celular recuse a conexão.
-- **Preview ao vivo & VU Meters segmentados:** miniaturas `16:9` leves (5 fps, geradas após o envio NDI) + VU meters estéreo de 24 segmentos em cada cartão, no dock inferior e em *Áudio & Saídas*.
-- **Diagnóstico e suporte:** logs filtráveis por categoria/busca, rotação em arquivo e exportação em **`.zip`** com um clique.
-- **Instalador Windows unificado (WiX v5 MSI):** opções selecionáveis (**CamStream Link** para OBS e **CamStream Bridge**) + pacote portátil `.zip`.
+- **Pareamento opcional por PIN na rede local:** campo **PIN LAN** em *Configurações* (salvo em `config.ini`) enviado no `MSG_HELLO`, com alerta visual `PIN INVÁLIDO` no cartão caso o celular recuse a conexão.
+- **Preview ao vivo & VU Meters otimizados:** miniaturas `16:9` limpas (5 fps, sem overlays sobre o vídeo, geradas após o envio NDI) + `SegmentedVuMeter` de 24 LEDs nítidos (sem blur, redesenhado apenas quando muda o número de segmentos acesos) + botão rápido **`0 dB`** em *Áudio & Saídas*.
+- **Diagnóstico e suporte:** logs filtráveis por categoria/busca, barra compacta `Copiar / Limpar / Abrir pasta`, rotação em arquivo e exportação em **`.zip`** com um clique.
+- **Instalador Windows unificado (WiX v5 MSI v2.0):** visual personalizado com bitmaps **Control Instrument v2.0** (`WixUIDialog.bmp` / `WixUIBanner.bmp`), seleção independente (**CamStream Link** para OBS — já com Dock v2.0, `Blackout OLED`, lente `10x` e placeholders dinâmicos — e **CamStream Bridge**) + pacote portátil `.zip`.
 
 ## Requisitos rápidos
 

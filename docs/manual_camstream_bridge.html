@@ -3,31 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Manual Completo — CamStream Bridge v2.2.0</title>
+  <title>Manual Completo — CamStream Bridge v2.3.0</title>
   <style>
     :root {
-      --bg-base: #050608;
+      /* CamStream Ecosystem v2.0 — Control Instrument (92 / 6 / 2) */
+      --bg-base: #0A0B0D;
       --bg-sidebar: #0D0F14;
-      --bg-card: #12151C;
-      --bg-card-hover: #1A1F29;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.14);
-      --text: #F5F7FA;
-      --muted: #9BA3B4;
-      --dim: #6B7280;
-      --accent: #F5A623;
-      --accent-dim: rgba(245, 166, 35, 0.14);
-      --accent-border: rgba(245, 166, 35, 0.45);
-      --green: #2ECC71;
-      --green-dim: rgba(46, 204, 113, 0.14);
-      --red: #FF453A;
-      --red-dim: rgba(255, 69, 58, 0.14);
-      --blue: #38BDF8;
-      --blue-dim: rgba(56, 189, 248, 0.14);
-      --sidebar-w: 256px;
-      --radius: 12px;
-      --font: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Ubuntu, sans-serif;
-      --mono: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+      --bg-card: #111318;
+      --bg-card-hover: #161921;
+      --bg-well: #07080B;
+      --border: #222630;
+      --border-strong: #2A2F3A;
+      --text: #F2F4F7;
+      --muted: #8A919E;
+      --dim: #636A76;
+      --accent: #E89611;
+      --accent-dim: rgba(232, 150, 17, 0.12);
+      --accent-border: rgba(232, 150, 17, 0.45);
+      --green: #1DB954;
+      --green-dim: rgba(29, 185, 84, 0.12);
+      --green-border: rgba(29, 185, 84, 0.45);
+      --red: #E5352B;
+      --red-dim: rgba(229, 53, 43, 0.12);
+      --red-border: rgba(229, 53, 43, 0.45);
+      --blue: #8A919E;
+      --blue-dim: #161921;
+      --sidebar-w: 264px;
+      --radius: 3px;
+      --radius-sm: 2px;
+      --radius-lg: 4px;
+      --font: "IBM Plex Sans", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+      --mono: "IBM Plex Mono", Consolas, ui-monospace, monospace;
     }
 
     * { box-sizing: border-box; }
@@ -41,15 +47,10 @@
       line-height: 1.62;
     }
 
-    .spectral {
-      position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50;
-      background: linear-gradient(90deg, #FF3B30 0%, #F59E0B 25%, #22C55E 50%, #06B6D4 75%, #8B5CF6 100%);
-    }
-
-    .shell { display: flex; min-height: 100vh; padding-top: 3px; }
+    .shell { display: flex; min-height: 100vh; }
 
     .sidebar {
-      position: fixed; top: 3px; bottom: 0; left: 0; width: var(--sidebar-w);
+      position: fixed; top: 0; bottom: 0; left: 0; width: var(--sidebar-w);
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border);
       display: flex; flex-direction: column; padding: 18px 14px;
@@ -57,38 +58,60 @@
     }
 
     .brand { padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
-    .brand-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; }
-    .brand-title span { color: var(--accent); }
-    .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: 0.6px; margin-top: 2px; }
+    .brand-lockup { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { flex-shrink: 0; display: block; }
+    .brand-text { min-width: 0; }
+    .brand-title {
+      font-size: 14px; font-weight: 800; letter-spacing: 0.06em;
+      color: var(--text); text-transform: uppercase; line-height: 1.15;
+    }
+    .brand-title .slash { color: var(--dim); font-weight: 600; margin: 0 2px; }
+    .brand-title span.sub-accent { color: var(--accent); }
+    .brand-sub {
+      font-family: var(--mono); font-size: 10px; color: var(--dim);
+      letter-spacing: 0.04em; margin-top: 3px; text-transform: uppercase;
+    }
     .ver-pill {
-      display: inline-block; margin-top: 8px; padding: 2px 9px; border-radius: 999px;
-      background: var(--accent); color: #050608; font-size: 11px; font-weight: 800;
+      display: inline-block; margin-top: 9px; padding: 2px 7px; border-radius: var(--radius-sm);
+      background: var(--bg-card-hover); border: 1px solid var(--border-strong);
+      color: var(--accent); font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+      letter-spacing: 0.03em;
     }
 
     .search {
       width: 100%; margin: 4px 0 12px 0; padding: 8px 10px;
-      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
-      border-radius: 9px; color: var(--text); font-size: 12.5px; outline: none;
+      background: var(--bg-well); border: 1px solid var(--border);
+      border-radius: var(--radius); color: var(--text); font-family: var(--font);
+      font-size: 12.5px; outline: none; transition: border-color 0.15s ease;
     }
-    .search:focus { border-color: var(--accent-border); background: rgba(255,255,255,0.07); }
+    .search::placeholder { color: var(--dim); }
+    .search:focus { border-color: var(--accent); }
 
     nav a {
-      display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-bottom: 3px;
-      border-radius: 9px; color: var(--muted); text-decoration: none; font-size: 12.8px;
-      border: 1px solid transparent; transition: 0.15s;
+      display: flex; align-items: center; gap: 9px; padding: 7px 10px 7px 8px; margin-bottom: 3px;
+      border-radius: var(--radius); color: var(--muted); text-decoration: none; font-size: 12.8px;
+      border: 1px solid transparent; border-left: 3px solid transparent;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
     }
-    nav a:hover { background: var(--bg-card-hover); color: var(--text); }
-    nav a.active { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+    nav a:hover { background: var(--bg-card); color: var(--text); border-color: var(--border); border-left-color: transparent; }
+    nav a.active {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      border-left: 3px solid var(--accent);
+      color: var(--text); font-weight: 600;
+    }
     .nav-n {
-      width: 20px; height: 20px; border-radius: 6px; font-size: 10.5px; font-weight: 700;
+      width: 20px; height: 20px; border-radius: var(--radius-sm);
+      font-family: var(--mono); font-size: 10px; font-weight: 700;
       display: inline-flex; align-items: center; justify-content: center;
-      background: rgba(255,255,255,0.06); flex-shrink: 0;
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--muted); flex-shrink: 0;
     }
-    nav a.active .nav-n { background: var(--accent); color: #050608; }
+    nav a.active .nav-n { background: var(--accent); border-color: var(--accent); color: var(--bg-base); }
 
     .sidebar-foot {
       margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border);
-      font-size: 11.5px; color: var(--dim);
+      font-family: var(--mono); font-size: 10.5px; color: var(--dim); line-height: 1.5;
     }
 
     main {
@@ -97,33 +120,37 @@
     }
 
     .hero {
-      background: linear-gradient(135deg, rgba(245,166,35,0.10), rgba(18,21,28,0.95));
-      border: 1px solid var(--accent-border); border-radius: 16px;
-      padding: 24px 26px; margin-bottom: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px; margin-bottom: 24px;
     }
-    .hero h1 { margin: 0 0 8px 0; font-size: 26px; font-weight: 800; }
-    .hero p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    .hero h1 { margin: 0 0 8px 0; font-size: 24px; font-weight: 800; letter-spacing: -0.015em; color: var(--text); }
+    .hero p { margin: 0; color: var(--muted); font-size: 14px; }
 
-    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
     .badge {
-      padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
-      border: 1px solid var(--border-strong); background: rgba(255,255,255,0.04);
+      padding: 3px 8px; border-radius: var(--radius-sm);
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      border: 1px solid var(--border-strong); background: var(--bg-card-hover); color: var(--text);
     }
     .badge.gold { color: var(--accent); background: var(--accent-dim); border-color: var(--accent-border); }
-    .badge.green { color: var(--green); background: var(--green-dim); border-color: rgba(46,204,113,0.4); }
-    .badge.red { color: var(--red); background: var(--red-dim); border-color: rgba(255,69,58,0.4); }
-    .badge.blue { color: var(--blue); background: var(--blue-dim); border-color: rgba(56,189,248,0.4); }
+    .badge.green { color: var(--green); background: var(--green-dim); border-color: var(--green-border); }
+    .badge.red { color: var(--red); background: var(--red-dim); border-color: var(--red-border); }
+    .badge.blue { color: var(--muted); background: var(--bg-card-hover); border-color: var(--border-strong); }
 
     section { margin-bottom: 34px; scroll-margin-top: 18px; }
     h2 {
-      font-size: 19px; font-weight: 800; margin: 0 0 12px 0;
+      font-size: 18.5px; font-weight: 800; margin: 0 0 12px 0;
       padding-bottom: 8px; border-bottom: 1px solid var(--border);
-      color: var(--text);
+      color: var(--text); letter-spacing: -0.01em;
     }
-    h2 .num { color: var(--accent); margin-right: 6px; }
-    h3 { font-size: 15px; font-weight: 700; margin: 16px 0 8px 0; color: var(--text); }
-    p { margin: 0 0 10px 0; color: #D1D6E0; }
-    ul, ol { margin: 0 0 12px 0; padding-left: 20px; color: #D1D6E0; }
+    h2 .num { font-family: var(--mono); color: var(--accent); margin-right: 6px; }
+    h3 { font-size: 14.5px; font-weight: 700; margin: 16px 0 8px 0; color: var(--text); }
+    p { margin: 0 0 10px 0; color: var(--muted); }
+    p strong, li strong { color: var(--text); }
+    ul, ol { margin: 0 0 12px 0; padding-left: 20px; color: var(--muted); }
     li { margin-bottom: 5px; }
 
     .card {
@@ -135,61 +162,69 @@
 
     .flow {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-      padding: 14px; border-radius: 12px; background: #090B10;
+      padding: 14px; border-radius: var(--radius); background: var(--bg-well);
       border: 1px solid var(--border); margin: 12px 0;
     }
     .flow-node {
-      padding: 8px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 700;
-      border: 1px solid var(--border-strong); background: var(--bg-card);
+      padding: 8px 13px; border-radius: var(--radius); font-size: 12.5px; font-weight: 700;
+      border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text);
     }
     .flow-node.gold { border-color: var(--accent-border); color: var(--accent); }
-    .flow-node.green { border-color: rgba(46,204,113,0.45); color: var(--green); }
-    .flow-arrow { color: var(--accent); font-weight: 800; font-size: 16px; }
+    .flow-node.green { border-color: var(--green-border); color: var(--green); }
+    .flow-arrow { color: var(--accent); font-family: var(--mono); font-weight: 800; font-size: 15px; }
 
     .alert {
-      border-radius: 10px; padding: 12px 15px; margin: 12px 0;
-      border: 1px solid var(--border-strong); background: rgba(255,255,255,0.03);
-      font-size: 13px;
+      border-radius: var(--radius); padding: 12px 15px; margin: 12px 0;
+      border: 1px solid var(--border-strong); border-left: 3px solid var(--muted);
+      background: var(--bg-card); font-size: 13px; color: var(--muted);
     }
-    .alert.warn { border-color: var(--accent-border); background: var(--accent-dim); }
-    .alert.danger { border-color: rgba(255,69,58,0.45); background: var(--red-dim); }
-    .alert.ok { border-color: rgba(46,204,113,0.45); background: var(--green-dim); }
+    .alert strong { color: var(--text); }
+    .alert.warn { border-color: var(--accent-border); border-left: 3px solid var(--accent); background: var(--accent-dim); }
+    .alert.danger { border-color: var(--red-border); border-left: 3px solid var(--red); background: var(--red-dim); }
+    .alert.ok { border-color: var(--green-border); border-left: 3px solid var(--green); background: var(--green-dim); }
 
     code {
-      font-family: var(--mono); font-size: 12.2px;
-      background: rgba(255,255,255,0.07); padding: 1px 6px; border-radius: 5px;
-      color: #FDE68A;
+      font-family: var(--mono); font-size: 12px;
+      background: var(--bg-well); border: 1px solid var(--border);
+      padding: 1px 5px; border-radius: var(--radius-sm);
+      color: var(--accent);
     }
     pre {
-      font-family: var(--mono); font-size: 12.2px; line-height: 1.5;
-      background: #080A0E; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px 14px; overflow-x: auto; color: #E2E8F0; margin: 10px 0;
+      font-family: var(--mono); font-size: 12px; line-height: 1.5;
+      background: var(--bg-well); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; overflow-x: auto; color: var(--text); margin: 10px 0;
     }
 
     table {
       width: 100%; border-collapse: collapse; margin: 10px 0 14px 0;
-      background: var(--bg-card); border-radius: 10px; overflow: hidden;
+      background: var(--bg-card); border-radius: var(--radius); overflow: hidden;
       border: 1px solid var(--border);
     }
     th, td {
       text-align: left; padding: 10px 12px; font-size: 13px;
-      border-bottom: 1px solid var(--border); vertical-align: top;
+      border-bottom: 1px solid var(--border); vertical-align: top; color: var(--muted);
     }
-    th { background: #0D1017; color: var(--accent); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; }
+    td strong { color: var(--text); }
+    th {
+      background: var(--bg-sidebar); color: var(--accent);
+      font-family: var(--mono); font-weight: 700; font-size: 11px;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border-strong);
+    }
     tr:last-child td { border-bottom: none; }
 
     .faq {
       background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: 11px; padding: 14px 16px; margin-bottom: 10px;
+      border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px;
     }
-    .faq-q { font-weight: 700; color: #FFFFFF; margin-bottom: 5px; font-size: 13.8px; }
+    .faq-q { font-weight: 700; color: var(--text); margin-bottom: 5px; font-size: 13.8px; }
     .faq-tag {
-      display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 5px;
-      font-size: 10.5px; font-weight: 800; text-transform: uppercase;
-      background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,69,58,0.35);
+      display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: var(--radius-sm);
+      font-family: var(--mono); font-size: 10px; font-weight: 800; text-transform: uppercase;
+      background: var(--red-dim); color: var(--red); border: 1px solid var(--red-border);
     }
     .faq-tag.warn { background: var(--accent-dim); color: var(--accent); border-color: var(--accent-border); }
-    .faq-tag.info { background: var(--blue-dim); color: var(--blue); border-color: rgba(56,189,248,0.35); }
+    .faq-tag.info { background: var(--bg-card-hover); color: var(--muted); border-color: var(--border-strong); }
     .hidden { display: none !important; }
 
     @media (max-width: 900px) {
@@ -201,13 +236,23 @@
   </style>
 </head>
 <body>
-  <div class="spectral"></div>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-title">CAMSTREAM <span>BRIDGE</span></div>
-        <div class="brand-sub">MANUAL OFICIAL DO ECOSSISTEMA</div>
-        <span class="ver-pill">v2.2.0</span>
+        <div class="brand-lockup">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M10,10 L90,10 L72,28 L28,28 L28,72 L72,72 L90,90 L10,90 Z" fill="#F2F4F7"/>
+          <rect x="44" y="34" width="13" height="13" fill="#E89611"/>
+          <rect x="61" y="34" width="13" height="13" fill="#F2F4F7"/>
+          <rect x="44" y="51" width="13" height="13" fill="#F2F4F7"/>
+          <rect x="61" y="51" width="13" height="13" fill="#F2F4F7" fill-opacity="0.58"/>
+        </svg>
+          <div class="brand-text">
+            <div class="brand-title">CAMSTREAM<span class="slash">/</span><span class="sub-accent">BRIDGE</span></div>
+            <div class="brand-sub">Manual do Ecossistema</div>
+          </div>
+        </div>
+        <span class="ver-pill">v2.3.0</span>
       </div>
       <input id="searchBox" class="search" type="search" placeholder="Buscar erro, porta, ajuste..." />
       <nav id="nav">
@@ -223,7 +268,7 @@
       </nav>
       <div class="sidebar-foot">
         Duo Mídia &amp; Apps • Offline<br/>
-        Compatível com CamStream Pro v3.2.1+
+        Compatível com CamStream Pro v3.2.2+ (UI v2.0)
       </div>
     </aside>
 
@@ -234,11 +279,22 @@
           Guia prático para operadores, técnicos e voluntários de igreja: tudo que é necessário para instalar, configurar, operar em multicâmera e resolver qualquer problema no ecossistema <strong>CamStream Pro + Link + Bridge</strong>.
         </p>
         <div class="badges">
-          <span class="badge gold">Bridge v2.2.0</span>
+          <span class="badge gold">Bridge v2.3.0 · UI v2.0</span>
           <span class="badge green">NDI® + SRT Paralelo</span>
-          <span class="badge blue">Tally Corte / vMix / SMIX</span>
-          <span class="badge red">PIN LAN Opcional</span>
+          <span class="badge blue">Placeholders STANDBY ↔ NO SIGNAL</span>
+          <span class="badge red">Tally Corte / vMix / SMIX + PIN LAN</span>
         </div>
+      </div>
+
+      <div class="card">
+        <h3>Novidades da v2.3.0 — Identidade Visual v2.0 (Control Instrument 92/6/2)</h3>
+        <ul>
+          <li><strong>Identidade Visual Oficial v2.0 (<em>Optical C-Gate / Control Instrument 92/6/2</em>):</strong> chassi anodizado (<code>#0A0B0D / #0D0F14 / #111318 / #222630</code>), foco único em tungstênio (<code>#E89611</code>), telemetria sagrada (<code>#E5352B</code> PGM/crítico e <code>#1DB954</code> PVW/NDI ativo/VU nominal), cantos <code>2px</code>, barra ativa lateral de <code>3px</code>, marca vetorial pura <strong>Optical C-Gate Bridge</strong> na sidebar (grupos <code>ROUTING / SYSTEM</code>) e ícone de bandeja com chassi escuro para alto contraste em barras claras e escuras.</li>
+          <li><strong>Placeholders dinâmicos limpos <code>1920×1080</code> (<code>STANDBY</code> ↔ <code>NO SIGNAL</code>):</strong> slates v2.0 com vinheta radial <code>#studioVignette</code> e 4 cantos totalmente limpos, alternando automaticamente entre <strong>STANDBY</strong> (âmbar <code>#E89611</code> + spinner animado) antes do primeiro vídeo e <strong>NO SIGNAL</strong> (vermelho <code>#E5352B</code> + spinner vermelho) em quedas durante uma transmissão ativa — tanto no <strong>CamStream Bridge</strong> quanto no plugin <strong>CamStream Link (OBS)</strong>.</li>
+          <li><strong>Controles refinados:</strong> faixa superior de <code>3px</code> + chip sólido (<code>PGM / PVW / STBY</code>) nos cartões de câmera, botões manuais <code>PGM / PVW / STBY</code> habilitados exclusivamente no modo Manual (evitando clique acidental em <em>Auto: Corte</em>), viewport de preview limpo sem overlays, botão rápido <strong>0 dB</strong> em <em>Áudio &amp; Saídas</em> e <code>SegmentedVuMeter</code> de 24 LEDs nítidos com redesenho otimizado.</li>
+          <li><strong>Plugin OBS <em>CamStream Link</em> atualizado:</strong> Dock Qt 6 estilizado em <strong>Control Instrument v2.0</strong> (escopado sem afetar o tema do OBS), controle remoto de <strong>Blackout OLED</strong> e lente periscópica <strong>10x</strong> nas propriedades da fonte e no Dock, e placeholders dinâmicos <code>STANDBY</code> ↔ <code>NO SIGNAL</code>.</li>
+          <li><strong>Instalador Windows WiX v5 (<code>CamStream-Setup-2.3.0.msi</code>):</strong> assistente visualmente padronizado com a nova identidade v2.0 (<code>WixUIDialog.bmp</code> e <code>WixUIBanner.bmp</code>) e ícone oficial do ecossistema.</li>
+        </ul>
       </div>
 
       <!-- 1. ECOSSISTEMA -->
@@ -257,9 +313,9 @@
             <tr><th>Componente</th><th>Plataforma</th><th>Papel</th><th>Licença</th></tr>
           </thead>
           <tbody>
-            <tr><td><strong>CamStream Pro</strong></td><td>Android 8+ (Camera2)</td><td>Captura câmera e áudio, gera H.264/H.265 + Opus 48 kHz, exibe Tally e telemetria.</td><td>Produto pago</td></tr>
-            <tr><td><strong>CamStream Bridge</strong></td><td>Windows 10/11 &amp; Linux x64</td><td>Recebe 1 ou mais celulares via Link e publica fontes <strong>NDI®</strong> e <strong>SRT</strong> para switchers e chamadas.</td><td>Gratuito</td></tr>
-            <tr><td><strong>CamStream Link</strong></td><td>Plugin OBS Studio 31+</td><td>Alternativa nativa direta para quem usa <strong>somente o OBS</strong> (menor latência: ~150 ms).</td><td>Gratuito (GPL v2+)</td></tr>
+            <tr><td><strong>CamStream Pro</strong></td><td>Android 8+ (Camera2)</td><td>Captura câmera e áudio (lentes <code>0.6x / 1x / 3x / 10x / Front</code>, WB <code>2000K–10000K</code>, Blackout OLED 10 Hz livre), gera H.264/H.265 + Opus 48 kHz, exibe Tally e telemetria.</td><td>Produto pago</td></tr>
+            <tr><td><strong>CamStream Bridge</strong></td><td>Windows 10/11 &amp; Linux x64</td><td>Recebe 1 ou mais celulares via Link e publica fontes <strong>NDI®</strong> e <strong>SRT</strong> com placeholders dinâmicos <code>STANDBY ↔ NO SIGNAL</code>.</td><td>Gratuito</td></tr>
+            <tr><td><strong>CamStream Link</strong></td><td>Plugin OBS Studio 31+</td><td>Alternativa nativa direta para quem usa <strong>somente o OBS</strong> (~150 ms), com Dock v2.0, <strong>Blackout OLED</strong>, lente <strong>10x</strong> e placeholders dinâmicos.</td><td>Gratuito (GPL v2+)</td></tr>
             <tr><td><strong>camstream-core</strong></td><td>C++17 (biblioteca)</td><td>Protocolo CSLK compartilhado (descoberta, conexão, Tally, STATUS, CONFIG, PIN e USB/ADB).</td><td>Open source (MIT)</td></tr>
           </tbody>
         </table>
@@ -334,7 +390,7 @@
         <div class="card">
           <h3>Opção A — Instalador unificado Windows (recomendado)</h3>
           <ol>
-            <li>Baixe o arquivo <code>CamStream-Setup-2.2.0.msi</code> (ou versão mais recente).</li>
+            <li>Baixe o arquivo <code>CamStream-Setup-2.3.0.msi</code> (ou versão mais recente).</li>
             <li>No assistente, marque os componentes desejados usando as caixas de seleção:
               <ul>
                 <li><strong>CamStream Bridge:</strong> programa desktop para Corte / vMix / SMIX / OBS (NDI + SRT).</li>
@@ -367,16 +423,16 @@
 
       <!-- 4. INTERFACE -->
       <section id="interface">
-        <h2><span class="num">4.</span>Guia Detalhado de Cada Tela (v2.2.0)</h2>
+        <h2><span class="num">4.</span>Guia Detalhado de Cada Tela (v2.3.0)</h2>
         <div class="card">
           <h3>Cabeçalho fixo e selo de status geral</h3>
           <table>
             <thead><tr><th>Selo</th><th>Significado</th></tr></thead>
             <tbody>
               <tr><td><strong style="color:var(--green)">● NO AR</strong></td><td>Pelo menos uma câmera transmitindo vídeo e sendo consumida por um switcher/receptor NDI.</td></tr>
-              <tr><td><strong style="color:#5EE07D">● VÍDEO PRONTO</strong></td><td>O celular está enviando vídeo ao Bridge, mas o switcher ainda não abriu/selecionou a fonte NDI.</td></tr>
-              <tr><td><strong style="color:var(--accent)">● AGUARDANDO</strong></td><td>Bridge pronto e placeholder no ar; nenhuma transmissão ativa (inclui celular parado intencionalmente).</td></tr>
-              <tr><td><strong style="color:var(--red)">● SEM SINAL</strong></td><td>A transmissão caiu durante uma live ativa — o <strong>placeholder animado</strong> entrou no ar automaticamente.</td></tr>
+              <tr><td><strong style="color:var(--green)">● VÍDEO PRONTO</strong></td><td>O celular está enviando vídeo ao Bridge, mas o switcher ainda não abriu/selecionou a fonte NDI.</td></tr>
+              <tr><td><strong style="color:var(--accent)">● AGUARDANDO</strong></td><td>Bridge pronto e slate <strong>STANDBY</strong> (âmbar + spinner) no ar; nenhuma transmissão ativa (inclui celular parado intencionalmente).</td></tr>
+              <tr><td><strong style="color:var(--red)">● SEM SINAL</strong></td><td>A transmissão caiu durante uma live ativa — o slate <strong>NO SIGNAL</strong> (vermelho + spinner vermelho) entrou no ar automaticamente.</td></tr>
               <tr><td><strong style="color:var(--red)">● NDI AUSENTE</strong></td><td>NDI Runtime não encontrado neste Windows. Instale o NDI Tools e reabra o Bridge.</td></tr>
             </tbody>
           </table>
@@ -386,12 +442,12 @@
           <div class="card">
             <h3>Tela 1 — Câmeras (+ Dock inferior)</h3>
             <ul>
-              <li><strong>Cartão por celular:</strong> nome editável (clique em renomear para definir o nome NDI fixo), borda colorida acompanhando o Tally (<strong>Vermelho = PROGRAM</strong>, <strong>Verde = PREVIEW</strong>, <strong>Neutro = STANDBY</strong>).</li>
-              <li><strong>Preview ao vivo 16:9:</strong> miniatura leve a 5 fps (gerada após o envio NDI — <code>0 ms</code> de atraso no vídeo).</li>
-              <li><strong>Telemetria:</strong> IP, resolução/fps, latência estimada, bateria (%), temperatura (°C) e VU meter segmentado estéreo.</li>
+              <li><strong>Cartão por celular:</strong> nome editável (botão <strong>Renomear</strong> para definir o nome NDI fixo), faixa superior de <code>3px</code> + chip sólido acompanhando o Tally (<strong>Vermelho = PGM</strong>, <strong>Verde = PVW</strong>, <strong>Neutro = STBY</strong>).</li>
+              <li><strong>Preview ao vivo 16:9 limpo:</strong> miniatura leve a 5 fps sem overlays sobre a imagem (gerada após o envio NDI — <code>0 ms</code> de atraso no vídeo).</li>
+              <li><strong>Telemetria:</strong> IP, resolução/fps, latência estimada, bateria (%), temperatura (°C) e VU meter segmentado estéreo de 24 LEDs nítidos.</li>
               <li><strong>Alertas de saúde:</strong> <span style="color:var(--accent)"><strong>Âmbar</strong></span> (&lt;25% bateria ou ≥42 °C) e <span style="color:var(--red)"><strong>Vermelho + notificação</strong></span> (&lt;12% ou ≥45 °C).</li>
               <li><strong>Botão Copiar:</strong> copia o nome exato da fonte NDI para conferência no switcher.</li>
-              <li><strong>Tally manual:</strong> botões <em>Program / Preview / Standby</em> (disponíveis quando o modo de Tally é <em>Manual</em>).</li>
+              <li><strong>Tally manual:</strong> botões <em>PGM / PVW / STBY</em> habilitados exclusivamente quando o modo de Tally é <em>Manual</em> (travados em <em>Auto: Corte</em> para evitar clique acidental).</li>
               <li><strong>Controle ▾ (retrátil):</strong> lente (<code>0.6x / 1x / 3x / Frontal</code>), foco, exposição, WB, blackout OLED e iniciar/parar stream — exige <em>Controle remoto (OBS / Bridge)</em> ligado no celular.</li>
               <li><strong>Desligar câmera:</strong> libera imediatamente a porta <code>47812</code> do celular (útil para devolver a câmera ao OBS Link).</li>
               <li><strong>Dock inferior:</strong> ganho rápido sincronizado, VU meter master, mudo global, modo de Tally ativo, porta <code>UDP 47810</code> e botão <strong>+ Adicionar IP</strong>.</li>
@@ -400,7 +456,7 @@
           <div class="card">
             <h3>Tela 2 — Áudio &amp; Saídas</h3>
             <ul>
-              <li><strong>Áudio Master (Saída NDI):</strong> slider de ganho de <code>-12 dB</code> a <code>+30 dB</code> (padrão <code>+18 dB</code>), VU meter estéreo de 24 segmentos e botão <strong>Mudo</strong>.</li>
+              <li><strong>Áudio Master (Saída NDI):</strong> slider de ganho de <code>-12 dB</code> a <code>+30 dB</code> (padrão <code>+18 dB</code>), botão rápido <strong>0 dB</strong>, VU meter estéreo de 24 segmentos e botão <strong>Mudo</strong>.</li>
               <li><strong>Canais por Câmera:</strong> lista dinâmica com VU meter individual em tempo real, leitura em dB e botão <strong>Mudo</strong> por câmera.</li>
               <li><strong>Saídas NDI Ativas:</strong> nome completo da fonte (ex.: <code>PC (CamStream Bridge)</code>), estado ao vivo, quantos programas estão recebendo e botão <strong>Copiar</strong>.</li>
               <li><strong>Saída SRT (MPEG-TS sem re-encode):</strong> chave ligar/desligar, modo (<em>Listener</em> ou <em>Caller</em>), host de destino, porta (padrão <code>9000</code>), latência (<code>20–2000 ms</code>, padrão <code>120 ms</code>), indicador ao vivo de pacotes enviados e botão <strong>Copiar URL</strong>.</li>
