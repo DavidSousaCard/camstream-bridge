@@ -677,6 +677,26 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 				if (sp->ndi.running())
 					sp->ndi.sendVideo(canvas, 30, 1);
 #endif
+				// Camera virtual (Videochamada) em resolucao cheia NV12 @ 30 fps
+				if (vcam_ && vcam_->isEnabled() &&
+				    canvas.width > 0 && canvas.height > 0) {
+					std::string targetId;
+					{
+						std::lock_guard<std::mutex> sl(
+							stateMutex_);
+						targetId = vcamCameraId_;
+					}
+					if (targetId.empty() ||
+					    targetId == sp->id) {
+						vcam_->submitNv12Frame(
+							canvas.yPlane(),
+							canvas.width,
+							canvas.uvPlane(),
+							canvas.width,
+							canvas.width,
+							canvas.height);
+					}
+				}
 				// Miniatura 160x90 a 5 fps gerada APOS o envio NDI (0 ms na midia).
 				if (showPreviewThumbnails_.load() &&
 				    canvas.width >= 160 &&
@@ -756,20 +776,6 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 								 541 * u +
 								 128) >>
 								8);
-						}
-					}
-					if (vcam_ && vcam_->isEnabled()) {
-						std::string targetId;
-						{
-							std::lock_guard<std::mutex> sl(
-								stateMutex_);
-							targetId = vcamCameraId_;
-						}
-						if (targetId.empty() ||
-						    targetId == sp->id) {
-							vcam_->submitRgbFrame(
-								rgb.data(), kTW,
-								kTH, true);
 						}
 					}
 					std::lock_guard<std::mutex> ml(

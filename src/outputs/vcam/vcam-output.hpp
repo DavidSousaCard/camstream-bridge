@@ -36,7 +36,12 @@ public:
 	void setEnabled(bool enabled);
 	bool isEnabled() const { return enabled_.load(std::memory_order_relaxed); }
 
-	// Envia frame RGB888 (de camera ou placeholder) de forma non-blocking.
+	// Envia frame NV12 nativo (ex.: 1920x1080 / 1280x720) de forma non-blocking.
+	void submitNv12Frame(const std::uint8_t *yPlane, int strideY,
+			     const std::uint8_t *uvPlane, int strideUV,
+			     int srcW, int srcH);
+
+	// Envia frame RGB888 (fallback) de forma non-blocking.
 	void submitRgbFrame(const std::uint8_t *rgb, int srcW, int srcH,
 			    bool hasVideo);
 
@@ -47,6 +52,8 @@ private:
 	bool openSharedMemory();
 	void closeSharedMemory();
 	void renderPlaceholderFrame(std::uint8_t *dstBgra, int tick);
+	void scaleNv12ToBgra(const std::uint8_t *nv12, int srcW, int srcH,
+			     std::uint8_t *dstBgra);
 	void scaleRgbToBgra(const std::uint8_t *srcRgb, int srcW, int srcH,
 			    std::uint8_t *dstBgra);
 
@@ -56,9 +63,11 @@ private:
 	std::atomic<std::uint64_t> framesWritten_{0};
 
 	mutable std::mutex srcMutex_;
+	std::vector<std::uint8_t> srcNv12_;
 	std::vector<std::uint8_t> srcRgb_;
 	int srcW_ = 0;
 	int srcH_ = 0;
+	bool srcIsNv12_ = false;
 	bool srcHasVideo_ = false;
 	std::uint64_t srcSeq_ = 0;
 

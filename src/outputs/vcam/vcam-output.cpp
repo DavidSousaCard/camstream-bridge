@@ -165,6 +165,53 @@ void Output::setEnabled(bool enabled)
 #endif
 }
 
+void Output::submitNv12Frame(const std::uint8_t *yPlane, int strideY,
+			     const std::uint8_t *uvPlane, int strideUV,
+			     int srcW, int srcH)
+{
+	if (!enabled_.load(std::memory_order_relaxed))
+		return;
+	if (!yPlane || !uvPlane || srcW <= 0 || srcH <= 0 || (srcH & 1))
+		return;
+	if (strideY < srcW || strideUV < srcW)
+		return;
+
+	const std::size_t yBytes = static_cast<std::size_t>(srcW) * srcH;
+	const std::size_t uvBytes = yBytes / 2u;
+
+	std::lock_guard<std::mutex> lk(srcMutex_);
+	if (srcNv12_.size() != yBytes + uvBytes)
+		srcNv12_.resize(yBytes + uvBytes);
+
+	if (strideY == srcW) {
+		std::memcpy(srcNv12_.data(), yPlane, yBytes);
+	} else {
+		for (int row = 0; row < srcH; ++row) {
+			std::memcpy(srcNv12_.data() +
+					    static_cast<std::size_t>(row) * srcW,
+				    yPlane +
+					    static_cast<std::size_t>(row) * strideY,
+				    srcW);
+		}
+	}
+	std::uint8_t *dstUv = srcNv12_.data() + yBytes;
+	if (strideUV == srcW) {
+		std::memcpy(dstUv, uvPlane, uvBytes);
+	} else {
+		for (int row = 0; row < srcH / 2; ++row) {
+			std::memcpy(dstUv + static_cast<std::size_t>(row) * srcW,
+				    uvPlane +
+					    static_cast<std::size_t>(row) * strideUV,
+				    srcW);
+		}
+	}
+	srcW_ = srcW;
+	srcH_ = srcH;
+	srcIsNv12_ = true;
+	srcHasVideo_ = true;
+	++srcSeq_;
+}
+
 void Output::submitRgbFrame(const std::uint8_t *rgb, int srcW, int srcH,
 			    bool hasVideo)
 {
@@ -180,6 +227,7 @@ void Output::submitRgbFrame(const std::uint8_t *rgb, int srcW, int srcH,
 		std::memcpy(srcRgb_.data(), rgb, bytes);
 		srcW_ = srcW;
 		srcH_ = srcH;
+		srcIsNv12_ = false;
 		++srcSeq_;
 	}
 }
@@ -260,6 +308,60 @@ void Output::renderPlaceholderFrame(std::uint8_t *dstBgra, int tick)
 	}
 }
 
+void Output::scaleNv12ToBgra(const std::uint8_t *nv12, int srcW, int srcH,
+			     std::uint8_t *dstBgra)
+{
+	if (!nv12 || srcW <= 0 || srcH <= 0)
+		return;
+
+	const std::uint8_t *yPlane = nv12;
+	const std::uint8_t *uvPlane =
+		nv12 + static_cast<std::size_t>(srcW) * srcH;
+
+	auto clamp8 = [](int v) -> std::uint8_t {
+		return static_cast<std::uint8_t>(
+			v < 0 ? 0 : (v > 255 ? 255 : v));
+	};
+
+	// Escala "Preencher" (cover) de alta definicao para 1280x720
+	const double scale = std::max(static_cast<double>(kVcamWidth) / srcW,
+				      static_cast<double>(kVcamHeight) / srcH);
+	const double cropW = kVcamWidth / scale;
+	const double cropH = kVcamHeight / scale;
+	const double offX = (srcW - cropW) * 0.5;
+	const double offY = (srcH - cropH) * 0.5;
+
+	for (int y = 0; y < kVcamHeight; ++y) {
+		const int sy = std::clamp(
+			static_cast<int>(offY + y * cropH / kVcamHeight), 0,
+			srcH - 1);
+		const std::uint8_t *yRow =
+			yPlane + static_cast<std::size_t>(sy) * srcW;
+		const std::uint8_t *uvRow =
+			uvPlane + static_cast<std::size_t>(sy >> 1) * srcW;
+		std::uint8_t *dstRow =
+			dstBgra + static_cast<std::size_t>(y) * kVcamStride;
+
+		for (int x = 0; x < kVcamWidth; ++x) {
+			const int sx = std::clamp(
+				static_cast<int>(offX + x * cropW / kVcamWidth),
+				0, srcW - 1);
+			const int yv = static_cast<int>(yRow[sx]) - 16;
+			const int uvIdx = (sx & ~1);
+			const int u = static_cast<int>(uvRow[uvIdx]) - 128;
+			const int v = static_cast<int>(uvRow[uvIdx + 1]) - 128;
+			const int c = (yv < 0 ? 0 : yv) * 298;
+
+			std::uint8_t *dp =
+				dstRow + static_cast<std::size_t>(x) * 4;
+			dp[0] = clamp8((c + 516 * u + 128) >> 8); // B
+			dp[1] = clamp8((c - 100 * u - 208 * v + 128) >> 8); // G
+			dp[2] = clamp8((c + 409 * v + 128) >> 8); // R
+			dp[3] = 255;
+		}
+	}
+}
+
 void Output::scaleRgbToBgra(const std::uint8_t *srcRgb, int srcW, int srcH,
 			    std::uint8_t *dstBgra)
 {
@@ -299,9 +401,11 @@ void Output::workerLoop()
 {
 #ifdef _WIN32
 	int tick = 0;
+	std::vector<std::uint8_t> localNv12;
 	std::vector<std::uint8_t> localRgb;
 	int localW = 0;
 	int localH = 0;
+	bool localIsNv12 = false;
 	bool localHasVideo = false;
 	std::uint64_t lastSeq = 0;
 	std::vector<std::uint8_t> tempBgra(kVcamFrameBytes);
@@ -316,14 +420,22 @@ void Output::workerLoop()
 				std::lock_guard<std::mutex> lk(srcMutex_);
 				localHasVideo = srcHasVideo_;
 				if (srcHasVideo_ && srcSeq_ != lastSeq) {
-					localRgb = srcRgb_;
 					localW = srcW_;
 					localH = srcH_;
+					localIsNv12 = srcIsNv12_;
+					if (srcIsNv12_) {
+						localNv12 = srcNv12_;
+					} else {
+						localRgb = srcRgb_;
+					}
 					lastSeq = srcSeq_;
 				}
 			}
 
-			if (localHasVideo && !localRgb.empty()) {
+			if (localHasVideo && localIsNv12 && !localNv12.empty()) {
+				scaleNv12ToBgra(localNv12.data(), localW, localH,
+						tempBgra.data());
+			} else if (localHasVideo && !localRgb.empty()) {
 				scaleRgbToBgra(localRgb.data(), localW, localH,
 					       tempBgra.data());
 			} else {
