@@ -215,5 +215,7 @@
     <UIRef Id="WixUI_Common" />
     <UIRef Id="WixUI_ErrorProgressText" />
     <WixVariable Id="WixUILicenseRtf" Value="LICENCA.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="WixUIBanner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="WixUIDialog.bmp" />
   </Package>
 </Wix>
