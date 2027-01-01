@@ -300,7 +300,7 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
 
 	addSectionHeader("ROUTING");
 	addNavBtn(0, "Câmeras");
-	addNavBtn(1, "Áudio & Saídas");
+	addNavBtn(1, "Áudio && Saídas");
 
 	addSectionHeader("SYSTEM");
 	addNavBtn(2, "Configurações");
