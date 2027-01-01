@@ -1,0 +1,2 @@
+## Identidade Visual e UI (CamStream v2.0)
+Para qualquer tarefa envolvendo UI, XML, drawables, temas, QSS, ícones, placeholders, manuais HTML ou artes do ecossistema CamStream, siga estritamente `camstream-ui-design/SKILL.md` e `CAMSTREAM_DESIGN_SYSTEM_v2.0.md` (padrão Control Instrument 92/6/2). Não adicione Jetpack Compose, não remova `android:id` em `activity_main.xml` e rode o grep de cores legadas antes de concluir.
