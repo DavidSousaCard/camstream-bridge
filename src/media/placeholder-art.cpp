@@ -36,12 +36,11 @@ std::vector<std::uint8_t> decodeB64(const char *s)
 	return out;
 }
 
-Nv12Frame decodeArtOnce()
+Nv12Frame decodeArtFromB64(const char *b64)
 {
 	Nv12Frame frame = makePlaceholder(); // fallback barras
 #ifdef CAMSTREAM_HAVE_FFMPEG
-	const std::vector<std::uint8_t> jpg =
-		decodeB64(kPlaceholderJpegB64);
+	const std::vector<std::uint8_t> jpg = decodeB64(b64);
 	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_MJPEG);
 	if (!codec)
 		return frame;
@@ -72,7 +71,8 @@ Nv12Frame decodeArtOnce()
 					out.uvPlane() +
 					static_cast<std::size_t>(y) * kCanvasW;
 				for (int x = 0; x < kCanvasW / 2; x++) {
-					dst[x * 2] = f->data[1][y * f->linesize[1] + x];
+					dst[x * 2] =
+						f->data[1][y * f->linesize[1] + x];
 					dst[x * 2 + 1] =
 						f->data[2][y * f->linesize[2] + x];
 				}
@@ -83,28 +83,43 @@ Nv12Frame decodeArtOnce()
 	av_frame_free(&f);
 	av_packet_free(&pkt);
 	avcodec_free_context(&ctx);
+#else
+	(void)b64;
 #endif
 	return frame;
 }
 
-const Nv12Frame &art()
+const Nv12Frame &standbyArt()
 {
-	// Inicializacao thread-safe garantida pelo padrao C++11 (multicamera).
-	static const Nv12Frame frame = decodeArtOnce();
+	static const Nv12Frame frame = decodeArtFromB64(kPlaceholderJpegB64);
+	return frame;
+}
+
+const Nv12Frame &noSignalArt()
+{
+	static const Nv12Frame frame =
+		decodeArtFromB64(kPlaceholderNoSignalJpegB64);
 	return frame;
 }
 
 } // namespace
 
-Nv12Frame makePlaceholderArt(long long nowMs)
+Nv12Frame makePlaceholderArt(long long nowMs, bool noSignal)
 {
-	Nv12Frame f = art();
-	// Spinner identico ao Link: 12 bolinhas laranja (255,170,40),
+	Nv12Frame f = noSignal ? noSignalArt() : standbyArt();
+	// Spinner de 12 bolinhas abaixo do badge STANDBY / NO SIGNAL:
 	// circulo r=26, bolinha r=5, centro (960,765), 1 volta/s.
 	const double cx = 960.0, cy = 765.0, radius = 26.0, dotR = 5.0;
 	const double head = std::fmod(nowMs / 1000.0 * 12.0, 12.0);
 	constexpr double kPi = 3.14159265358979323846;
-	// Laranja BT.709 limited aprox: Y=173 U=44 V=161.
+
+	// BT.709 limited aprox:
+	//   STANDBY  #E89611 (232,150,17) -> Y=155, U=57,  V=170
+	//   NO SIGNAL #E5352B (229,53,43) -> Y=96,  U=106, V=221
+	const double dotY = noSignal ? 96.0 : 155.0;
+	const double dotU = noSignal ? 106.0 : 57.0;
+	const double dotV = noSignal ? 221.0 : 170.0;
+
 	for (int i = 0; i < 12; i++) {
 		const double ang = 2.0 * kPi * i / 12.0 - kPi / 2.0;
 		double phase = std::fmod(head - i, 12.0);
@@ -135,14 +150,14 @@ Nv12Frame makePlaceholderArt(long long nowMs)
 				std::uint8_t *yp = f.yPlane() +
 					static_cast<std::size_t>(y) * kCanvasW + x;
 				*yp = static_cast<std::uint8_t>(
-					*yp * (1.0 - a) + 173.0 * a);
+					*yp * (1.0 - a) + dotY * a);
 				std::uint8_t *uv = f.uvPlane() +
 					static_cast<std::size_t>(y / 2) * kCanvasW +
 					(x & ~1);
 				uv[0] = static_cast<std::uint8_t>(
-					uv[0] * (1.0 - a) + 44.0 * a);
+					uv[0] * (1.0 - a) + dotU * a);
 				uv[1] = static_cast<std::uint8_t>(
-					uv[1] * (1.0 - a) + 161.0 * a);
+					uv[1] * (1.0 - a) + dotV * a);
 			}
 		}
 	}

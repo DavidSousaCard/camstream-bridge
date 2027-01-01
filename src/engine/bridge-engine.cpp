@@ -522,8 +522,10 @@ void BridgeEngine::startSessionNdi(const std::shared_ptr<CameraSession> &s)
 		const long long nowMs = nowSteadyMs();
 		const long long lastMs = sp->lastFrameMs.load();
 		if (lastMs == 0 || nowMs - lastMs > 500) {
-			sp->ndi.sendVideo(bridge::makePlaceholderArt(nowMs), 30,
-					  1);
+			const bool noSignal = (lastMs > 0);
+			sp->ndi.sendVideo(
+				bridge::makePlaceholderArt(nowMs, noSignal), 30,
+				1);
 		}
 		sp->link.requestKeyframe();
 		appendLog("[" + sp->displayName() +
@@ -597,10 +599,13 @@ void BridgeEngine::startSessionPipeline(const std::shared_ptr<CameraSession> &s)
 		sp->placeholders++;
 		sp->placeholderOnAir.store(true);
 #ifdef CAMSTREAM_ENABLE_NDI
-		if (sp->ndi.running())
+		if (sp->ndi.running()) {
+			const bool noSignal = (sp->lastFrameMs.load() > 0);
 			sp->ndi.sendVideo(
-				bridge::makePlaceholderArt(nowSteadyMs()), 30,
-				1);
+				bridge::makePlaceholderArt(nowSteadyMs(),
+							   noSignal),
+				30, 1);
+		}
 #endif
 	};
 	s->linkCb.onVideoConfig = [this, weak](const std::vector<std::uint8_t> &cfg,
@@ -1384,9 +1389,10 @@ void BridgeEngine::workerLoop()
 					s->lastPlaceholderSendMs.load();
 				if (nowMs - lastPh >= intervalMs) {
 					s->lastPlaceholderSendMs.store(nowMs);
+					const bool noSignal = (lastMs > 0);
 					s->ndi.sendVideo(
 						bridge::makePlaceholderArt(
-							nowMs),
+							nowMs, noSignal),
 						30, 1);
 				}
 			}
