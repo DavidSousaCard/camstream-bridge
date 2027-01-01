@@ -1107,9 +1107,11 @@ QWidget *MainWindow::buildVideoCallPage()
 		"<b>Problemas comuns e limites desta versão (V1):</b><br/>"
 		"• <b>Não apareceu na lista:</b> ligue a câmera virtual aqui e feche/reabra o programa de chamada.<br/>"
 		"• <b>Windows bloqueou:</b> Configurações &gt; Privacidade &gt; Câmera &gt; permitir aplicativos da área de trabalho.<br/>"
-		"• <b>Apps só Media Foundation</b> (Câmera do Windows e algumas versões novas do Teams) não enxergam DirectShow — use o <b>Teams Web</b> no navegador.",
+		"• <b>Apps só Media Foundation</b> (Câmera do Windows e algumas versões novas do Teams) não enxergam DirectShow — use o <b>Teams Web</b> no navegador.<br/>"
+		"• <b>Dependência do pacote NDI Tools:</b> a câmera virtual <i>CamStream Bridge Camera</i> é nativa do instalador do Bridge e funciona sozinha, <b>mas</b> o fluxo principal para switchers (Corte / vMix / SMIX) e o <i>NDI Webcam</i> alternativo exigem o <b>NDI Tools</b> gratuito instalado (<a style='color:#E89611;' href='https://ndi.video/tools/'>ndi.video/tools</a>).",
 		guideCard);
 	lblLimits->setWordWrap(true);
+	lblLimits->setOpenExternalLinks(true);
 	lblLimits->setStyleSheet("color: #8A919E; font-size: 12px; line-height: 1.5;");
 	gl->addWidget(lblLimits);
 	layout->addWidget(guideCard);
