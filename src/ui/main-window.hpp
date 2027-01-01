@@ -42,6 +42,7 @@ public:
 protected:
 	void closeEvent(QCloseEvent *event) override;
 	void showEvent(QShowEvent *event) override;
+	void hideEvent(QHideEvent *event) override;
 
 private:
 	QWidget *buildSidebar(QWidget *parent);
@@ -54,6 +55,7 @@ private:
 	void setupSystemTray();
 
 	void switchPage(int index);
+	void hideLanPinField();
 	void applyGainChange(int db);
 	void applyMuteChange(bool muted);
 	void applySrtSettings();
@@ -135,6 +137,7 @@ private:
 	QLineEdit *editNdiName_ = nullptr;
 	QPushButton *btnApplyNdiName_ = nullptr;
 	QLineEdit *editLanPin_ = nullptr;
+	QPushButton *btnTogglePinVisibility_ = nullptr;
 	ToggleSwitch *swMinimizeToTray_ = nullptr;
 	ToggleSwitch *swAutoReconnect_ = nullptr;
 	ToggleSwitch *swPreviewThumb_ = nullptr;

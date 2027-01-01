@@ -14,6 +14,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QScrollArea>
@@ -205,6 +206,26 @@ void MainWindow::showEvent(QShowEvent *event)
 #endif
 }
 
+void MainWindow::hideEvent(QHideEvent *event)
+{
+	hideLanPinField();
+	QMainWindow::hideEvent(event);
+}
+
+void MainWindow::hideLanPinField()
+{
+	if (btnTogglePinVisibility_ && btnTogglePinVisibility_->isChecked()) {
+		QSignalBlocker b(btnTogglePinVisibility_);
+		btnTogglePinVisibility_->setChecked(false);
+		btnTogglePinVisibility_->setIcon(
+			makeEyeIcon(false, devicePixelRatioF()));
+		btnTogglePinVisibility_->setToolTip("Mostrar PIN");
+	}
+	if (editLanPin_ && editLanPin_->echoMode() != QLineEdit::Password) {
+		editLanPin_->setEchoMode(QLineEdit::Password);
+	}
+}
+
 void MainWindow::persistSettings()
 {
 	AppSettingsStore::save(settings_);
@@ -354,6 +375,8 @@ void MainWindow::switchPage(int index)
 {
 	if (!stack_ || index < 0 || index >= stack_->count())
 		return;
+	if (index != 2)
+		hideLanPinField();
 	stack_->setCurrentIndex(index);
 	if (navGroup_) {
 		if (auto *btn = navGroup_->button(index))
@@ -890,9 +913,34 @@ QWidget *MainWindow::buildSettingsPage()
 
 	editLanPin_ = new QLineEdit(settings_.lanPin, ndiCard);
 	editLanPin_->setMaxLength(8);
+	editLanPin_->setEchoMode(QLineEdit::Password);
 	editLanPin_->setPlaceholderText(
 		"Vazio = sem PIN (igual ao celular quando 'Exigir PIN' estiver ligado)");
 	pinRow->addWidget(editLanPin_, 1);
+
+	btnTogglePinVisibility_ = new QPushButton(ndiCard);
+	btnTogglePinVisibility_->setProperty("class", "btnSecondary");
+	btnTogglePinVisibility_->setCheckable(true);
+	btnTogglePinVisibility_->setFixedSize(36, 30);
+	btnTogglePinVisibility_->setIcon(makeEyeIcon(false, devicePixelRatioF()));
+	btnTogglePinVisibility_->setIconSize(QSize(16, 16));
+	btnTogglePinVisibility_->setToolTip("Mostrar PIN");
+	btnTogglePinVisibility_->setCursor(Qt::PointingHandCursor);
+	connect(btnTogglePinVisibility_, &QPushButton::toggled, this,
+		[this](bool show) {
+			if (editLanPin_) {
+				editLanPin_->setEchoMode(
+					show ? QLineEdit::Normal
+					     : QLineEdit::Password);
+			}
+			if (btnTogglePinVisibility_) {
+				btnTogglePinVisibility_->setIcon(
+					makeEyeIcon(show, devicePixelRatioF()));
+				btnTogglePinVisibility_->setToolTip(
+					show ? "Ocultar PIN" : "Mostrar PIN");
+			}
+		});
+	pinRow->addWidget(btnTogglePinVisibility_);
 
 	auto *btnApplyPin = new QPushButton("Aplicar PIN", ndiCard);
 	btnApplyPin->setProperty("class", "btnPrimary");

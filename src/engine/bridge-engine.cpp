@@ -1615,14 +1615,38 @@ EngineSnapshot BridgeEngine::snapshot() const
 	return snap;
 }
 
+namespace {
+
+std::string redactPinText(std::string text, const std::string &pin)
+{
+	if (pin.size() < 2)
+		return text;
+	std::size_t pos = 0;
+	while ((pos = text.find(pin, pos)) != std::string::npos) {
+		text.replace(pos, pin.size(), "***");
+		pos += 3;
+	}
+	return text;
+}
+
+} // namespace
+
 std::string BridgeEngine::exportDiagnosticText() const
 {
 	const auto s = snapshot();
+	std::string pinCopy;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex_);
+		pinCopy = lanPin_;
+	}
 	std::ostringstream out;
 	out << "CamStream Bridge — Relatorio de Diagnostico (Multicamera)\n";
 	out << "Computador: " << s.computerName << "\n";
 	out << "NDI disponivel: " << (s.ndiAvailable ? "sim" : "nao")
 	    << " | Conexoes NDI totais: " << s.ndiConnections << "\n";
+	out << "PIN LAN: "
+	    << (pinCopy.empty() ? "desativado" : "configurado (oculto)")
+	    << "\n";
 	out << "Ganho audio global: " << s.audioGainDb << " dB | Mute global: "
 	    << (s.audioMuted ? "sim" : "nao") << "\n";
 	out << "Cameras detectadas: " << s.cameras.size()
@@ -1647,7 +1671,7 @@ std::string BridgeEngine::exportDiagnosticText() const
 	}
 	out << "\n--- Log recente ---\n";
 	for (const auto &line : s.recentLogs)
-		out << line << "\n";
+		out << redactPinText(line, pinCopy) << "\n";
 	return out.str();
 }
 
@@ -1657,9 +1681,11 @@ bool BridgeEngine::exportDiagnosticZip(const std::string &zipPath) const
 	entries.push_back(ZipEntry{"diagnostico.txt", exportDiagnosticText()});
 
 	std::string logDirCopy;
+	std::string pinCopy;
 	{
 		std::lock_guard<std::mutex> lock(stateMutex_);
 		logDirCopy = logDir_;
+		pinCopy = lanPin_;
 		if (logFile_)
 			std::fflush(logFile_);
 	}
@@ -1686,7 +1712,7 @@ bool BridgeEngine::exportDiagnosticZip(const std::string &zipPath) const
 					    std::istreambuf_iterator<char>());
 			entries.push_back(ZipEntry{
 				"logs/" + logFiles[i].filename().string(),
-				std::move(content)});
+				redactPinText(std::move(content), pinCopy)});
 		}
 	}
 

@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QPolygonF>
 #include <QProxyStyle>
@@ -224,6 +225,42 @@ inline QIcon makeAppIcon(TrayIndicator indicator = TrayIndicator::Amber)
 	p.setBrush(dotColor);
 	p.drawEllipse(QPointF(51.0, 51.0), 10.0, 10.0);
 
+	return QIcon(pm);
+}
+
+// Icone outline 16x16 (padrao Control Instrument v2.0) para mostrar/ocultar PIN.
+inline QIcon makeEyeIcon(bool visible, qreal dpr = 2.0)
+{
+	const int sz = 16;
+	const qreal scale = dpr < 1.0 ? 1.0 : dpr;
+	QPixmap pm(qRound(sz * scale), qRound(sz * scale));
+	pm.setDevicePixelRatio(scale);
+	pm.fill(Qt::transparent);
+
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing, true);
+	p.scale(sz / 24.0, sz / 24.0);
+
+	const QColor stroke = visible ? QColor(color::kAccent)
+				      : QColor(color::kTextSecondary);
+	QPen pen(stroke, 1.85, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin);
+	p.setPen(pen);
+	p.setBrush(Qt::NoBrush);
+
+	// Contorno do olho (viewBox 24x24, margem 3..21)
+	QPainterPath eye;
+	eye.moveTo(2.5, 12.0);
+	eye.quadTo(12.0, 4.5, 21.5, 12.0);
+	eye.quadTo(12.0, 19.5, 2.5, 12.0);
+	p.drawPath(eye);
+
+	// Pupila central
+	p.drawEllipse(QPointF(12.0, 12.0), 3.0, 3.0);
+
+	// Quando o PIN ja esta visivel, barra diagonal indica acao de ocultar
+	if (visible) {
+		p.drawLine(QPointF(4.0, 20.0), QPointF(20.0, 4.0));
+	}
 	return QIcon(pm);
 }
 
