@@ -59,6 +59,7 @@ private:
 	void applyGainChange(int db);
 	void applyMuteChange(bool muted);
 	void applySrtSettings();
+	void updateSrtUrlDisplay(const std::vector<CameraSnapshot> &cameras);
 	void addManualCameraDialog();
 
 	void refreshUi();
@@ -91,6 +92,8 @@ private:
 	QString lastStatusProp_;
 	QString lastAudioListSig_;
 	QString lastNdiListSig_;
+	QString lastResolvedLanIp_;
+	QString lastSrtDisplayUrl_;
 	int logFilterIndex_ = 0;
 
 	// Navegacao e cabecalho
@@ -131,6 +134,7 @@ private:
 	QSpinBox *spinSrtPort_ = nullptr;
 	QSpinBox *spinSrtLatency_ = nullptr;
 	QLineEdit *editSrtUrl_ = nullptr;
+	QPushButton *btnCopySrt_ = nullptr;
 
 	// Pagina 2: Configuracoes
 	QComboBox *comboTallyMode_ = nullptr;

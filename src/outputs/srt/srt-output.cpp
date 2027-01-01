@@ -46,7 +46,8 @@ Output::~Output()
 	stop();
 }
 
-std::string Output::buildUrl(const Config &cfg, bool forDisplay)
+std::string Output::buildUrl(const Config &cfg, bool forDisplay,
+			     const std::string &displayHost)
 {
 	const bool isCaller = (cfg.mode == "caller");
 	const int latMs = std::clamp(cfg.latencyMs, 20, 2000);
@@ -61,7 +62,9 @@ std::string Output::buildUrl(const Config &cfg, bool forDisplay)
 		       std::to_string(latUs);
 	}
 	if (forDisplay) {
-		return "srt://<IP-DESTE-PC>:" + std::to_string(port) +
+		const std::string host =
+			displayHost.empty() ? "<IP-DESTE-PC>" : displayHost;
+		return "srt://" + host + ":" + std::to_string(port) +
 		       "?mode=caller&latency=" + std::to_string(latUs);
 	}
 	return "srt://0.0.0.0:" + std::to_string(port) +

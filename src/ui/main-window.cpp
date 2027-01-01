@@ -15,8 +15,10 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHideEvent>
+#include <QHostAddress>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QNetworkInterface>
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QSignalBlocker>
@@ -117,6 +119,111 @@ bool matchesLogCategory(const QString &line, int filterIdx)
 		       low.contains("warn");
 	}
 	return true;
+}
+
+bool isVirtualInterfaceName(const QString &name)
+{
+	const QString low = name.toLower();
+	static const char *kVirtualHints[] = {
+		"vethernet",  "hyper-v",   "wsl",      "vmware",
+		"virtualbox", "vbox",      "docker",   "tailscale",
+		"zerotier",   "hamachi",   "radmin",   "loopback",
+		"teredo",     "isatap",    "wintun",   "wireguard",
+		"nordlynx",   "virtual",   "bluetooth", "npcap",
+	};
+	for (const char *hint : kVirtualHints) {
+		if (low.contains(QLatin1String(hint)))
+			return true;
+	}
+	return false;
+}
+
+bool isPrivateLanIpv4(const QHostAddress &addr)
+{
+	bool ok = false;
+	const quint32 ip = addr.toIPv4Address(&ok);
+	if (!ok)
+		return false;
+	const quint8 a = (ip >> 24) & 0xFF;
+	const quint8 b = (ip >> 16) & 0xFF;
+	if (a == 192 && b == 168)
+		return true;
+	if (a == 10)
+		return true;
+	if (a == 172 && b >= 16 && b <= 31)
+		return true;
+	return false;
+}
+
+QString resolveLocalLanIp(const std::vector<CameraSnapshot> &cameras)
+{
+	std::vector<QHostAddress> phoneIps;
+	for (const auto &c : cameras) {
+		if (c.ip.empty())
+			continue;
+		QHostAddress addr(QString::fromStdString(c.ip));
+		if (addr.protocol() == QAbstractSocket::IPv4Protocol &&
+		    !addr.isLoopback()) {
+			phoneIps.push_back(addr);
+		}
+	}
+
+	QString bestPrivatePhysical;
+	QString bestAnyPhysical;
+	QString bestFallback;
+
+	const auto ifaces = QNetworkInterface::allInterfaces();
+	for (const auto &iface : ifaces) {
+		const auto flags = iface.flags();
+		if (!(flags & QNetworkInterface::IsUp) ||
+		    !(flags & QNetworkInterface::IsRunning) ||
+		    (flags & QNetworkInterface::IsLoopBack) ||
+		    (flags & QNetworkInterface::IsPointToPoint)) {
+			continue;
+		}
+		const bool isVirtual =
+			isVirtualInterfaceName(iface.humanReadableName()) ||
+			isVirtualInterfaceName(iface.name());
+
+		for (const auto &entry : iface.addressEntries()) {
+			const QHostAddress ip = entry.ip();
+			if (ip.protocol() != QAbstractSocket::IPv4Protocol ||
+			    ip.isLoopback() || ip.isLinkLocal()) {
+				continue;
+			}
+			const QString ipStr = ip.toString();
+			const int prefix = entry.prefixLength() > 0
+						   ? entry.prefixLength()
+						   : 24;
+
+			// Prioridade 1: interface na mesma sub-rede de uma camera descoberta
+			for (const auto &camIp : phoneIps) {
+				if (camIp.isInSubnet(ip, prefix)) {
+					if (!isVirtual)
+						return ipStr;
+					if (bestFallback.isEmpty())
+						bestFallback = ipStr;
+				}
+			}
+
+			if (!isVirtual) {
+				if (isPrivateLanIpv4(ip) &&
+				    bestPrivatePhysical.isEmpty()) {
+					bestPrivatePhysical = ipStr;
+				} else if (bestAnyPhysical.isEmpty()) {
+					bestAnyPhysical = ipStr;
+				}
+			} else if (bestFallback.isEmpty()) {
+				bestFallback = ipStr;
+			}
+		}
+	}
+
+	if (!bestPrivatePhysical.isEmpty())
+		return bestPrivatePhysical;
+	if (!bestAnyPhysical.isEmpty())
+		return bestAnyPhysical;
+	return bestFallback;
 }
 
 } // namespace
@@ -808,21 +915,37 @@ QWidget *MainWindow::buildAudioNdiPage()
 	initSrtCfg.host = settings_.srtHost.toStdString();
 	initSrtCfg.port = static_cast<std::uint16_t>(settings_.srtPort);
 	initSrtCfg.latencyMs = settings_.srtLatencyMs;
-	editSrtUrl_ = new QLineEdit(
-		QString::fromStdString(srt::Output::buildUrl(initSrtCfg, true)),
-		srtCard);
+	lastResolvedLanIp_ = resolveLocalLanIp({});
+	lastSrtDisplayUrl_ = QString::fromStdString(srt::Output::buildUrl(
+		initSrtCfg, true, lastResolvedLanIp_.toStdString()));
+	editSrtUrl_ = new QLineEdit(lastSrtDisplayUrl_, srtCard);
 	editSrtUrl_->setReadOnly(true);
 	srtUrlRow->addWidget(editSrtUrl_, 1);
 
-	auto *btnCopySrt = new QPushButton("Copiar URL", srtCard);
-	btnCopySrt->setProperty("class", "btnSecondary");
-	btnCopySrt->setCursor(Qt::PointingHandCursor);
-	connect(btnCopySrt, &QPushButton::clicked, this, [this] {
-		if (editSrtUrl_)
-			QApplication::clipboard()->setText(editSrtUrl_->text());
+	btnCopySrt_ = new QPushButton("Copiar URL", srtCard);
+	btnCopySrt_->setProperty("class", "btnSecondary");
+	btnCopySrt_->setCursor(Qt::PointingHandCursor);
+	connect(btnCopySrt_, &QPushButton::clicked, this, [this] {
+		if (!editSrtUrl_)
+			return;
+		QApplication::clipboard()->setText(editSrtUrl_->text());
+		if (btnCopySrt_) {
+			btnCopySrt_->setText("Copiado!");
+			QTimer::singleShot(1400, this, [this] {
+				if (btnCopySrt_)
+					btnCopySrt_->setText("Copiar URL");
+			});
+		}
 	});
-	srtUrlRow->addWidget(btnCopySrt);
+	srtUrlRow->addWidget(btnCopySrt_);
 	srl->addLayout(srtUrlRow);
+
+	auto *lblSrtHelp = new QLabel(
+		"Cole esta URL como Fonte de Mídia no OBS ou Entrada Stream/SRT no vMix (já preenchida com o IP deste PC).",
+		srtCard);
+	lblSrtHelp->setWordWrap(true);
+	lblSrtHelp->setStyleSheet("color: #8A919E; font-size: 11.5px;");
+	srl->addWidget(lblSrtHelp);
 
 	layout->addWidget(srtCard);
 	layout->addStretch(1);
@@ -1393,12 +1516,32 @@ void MainWindow::applySrtSettings()
 	cfg.port = static_cast<std::uint16_t>(settings_.srtPort);
 	cfg.latencyMs = settings_.srtLatencyMs;
 
-	if (editSrtUrl_) {
-		editSrtUrl_->setText(QString::fromStdString(
-			srt::Output::buildUrl(cfg, true)));
-	}
+	updateSrtUrlDisplay(engine_.snapshot().cameras);
 	engine_.setSrtConfig(cfg);
 	persistSettings();
+}
+
+void MainWindow::updateSrtUrlDisplay(
+	const std::vector<CameraSnapshot> &cameras)
+{
+	if (!editSrtUrl_)
+		return;
+	const QString lanIp = resolveLocalLanIp(cameras);
+	lastResolvedLanIp_ = lanIp;
+
+	srt::Config cfg;
+	cfg.enabled = settings_.srtEnabled;
+	cfg.mode = settings_.srtMode.toStdString();
+	cfg.host = settings_.srtHost.toStdString();
+	cfg.port = static_cast<std::uint16_t>(settings_.srtPort);
+	cfg.latencyMs = settings_.srtLatencyMs;
+
+	const QString url = QString::fromStdString(
+		srt::Output::buildUrl(cfg, true, lanIp.toStdString()));
+	if (url != lastSrtDisplayUrl_) {
+		lastSrtDisplayUrl_ = url;
+		editSrtUrl_->setText(url);
+	}
 }
 
 void MainWindow::addManualCameraDialog()
@@ -1472,6 +1615,7 @@ void MainWindow::refreshUi()
 	updateOverallStatusBadge(snap);
 	updateCameraCards(snap);
 	updateAudioNdiLists(snap);
+	updateSrtUrlDisplay(snap.cameras);
 	updateLogsView(snap, false);
 	updateTrayState(snap);
 	checkCriticalNotifications(snap);

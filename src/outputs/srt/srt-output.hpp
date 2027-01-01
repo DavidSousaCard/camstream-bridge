@@ -59,7 +59,8 @@ public:
 
 	Status status() const;
 
-	static std::string buildUrl(const Config &cfg, bool forDisplay);
+	static std::string buildUrl(const Config &cfg, bool forDisplay,
+				    const std::string &displayHost = {});
 
 private:
 	struct PacketItem {
