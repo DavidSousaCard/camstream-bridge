@@ -209,6 +209,7 @@ void Output::submitNv12Frame(const std::uint8_t *yPlane, int strideY,
 	srcH_ = srcH;
 	srcIsNv12_ = true;
 	srcHasVideo_ = true;
+	srcLastTickMs_ = steadyMs();
 	++srcSeq_;
 }
 
@@ -228,6 +229,7 @@ void Output::submitRgbFrame(const std::uint8_t *rgb, int srcW, int srcH,
 		srcW_ = srcW;
 		srcH_ = srcH;
 		srcIsNv12_ = false;
+		srcLastTickMs_ = steadyMs();
 		++srcSeq_;
 	}
 }
@@ -418,6 +420,11 @@ void Output::workerLoop()
 				static_cast<VcamSharedMemory *>(mappingView_);
 			{
 				std::lock_guard<std::mutex> lk(srcMutex_);
+				const std::int64_t nowMs = steadyMs();
+				if (srcHasVideo_ && srcLastTickMs_ > 0 &&
+				    (nowMs - srcLastTickMs_) > 1500) {
+					srcHasVideo_ = false;
+				}
 				localHasVideo = srcHasVideo_;
 				if (srcHasVideo_ && srcSeq_ != lastSeq) {
 					localW = srcW_;

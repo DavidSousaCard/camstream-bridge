@@ -69,6 +69,7 @@ private:
 	int srcH_ = 0;
 	bool srcIsNv12_ = false;
 	bool srcHasVideo_ = false;
+	std::int64_t srcLastTickMs_ = 0;
 	std::uint64_t srcSeq_ = 0;
 
 	void *mappingHandle_ = nullptr;
